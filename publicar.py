@@ -1,4 +1,4 @@
-"""Publicador da Dematé Store: Instagram @dematestore (login do próprio Instagram) + página dematestore no Facebook.
+"""Publicador da Dematé Store: Instagram @dematestore (API do Instagram, login unificado) + página dematestore no Facebook.
 Roda na VPS (Hostinger) dentro de um container que atualiza este repositório a cada minuto.
 - Tokens ficam só na VPS (/data/tokens.json), nunca no repositório.
 - O estado (publicado/perdido) fica em /data/estado.json.
@@ -6,7 +6,7 @@ Roda na VPS (Hostinger) dentro de um container que atualiza este repositório a 
 import json, os, sys, time, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
 
-IG_API = "https://graph.instagram.com/v23.0"
+IG_ID = "17841437631107603"        # @dematestore (token de usuário do sistema, não expira)
 FB_API = "https://graph.facebook.com/v23.0"
 PAGE_ID = "100665255056112"          # página dematestore
 REPO = "pauloreis92-spec/dematestore-instagram"
@@ -88,7 +88,7 @@ def conferir(produtos):
 # ---------- Instagram (login do Instagram) ----------
 def ig(method, path, tok, **p):
     p["access_token"] = tok
-    return http(method, f"{IG_API}/{path}", p)
+    return http(method, f"{FB_API}/{path}", p)
 
 
 def ig_esperar(cont, tok, video=False):
@@ -103,7 +103,7 @@ def ig_esperar(cont, tok, video=False):
 
 
 def ig_publicar(item, tok, imagens):
-    uid = ig("GET", "me", tok, fields="user_id")["user_id"]
+    uid = IG_ID
     t = item["tipo"]
     if t == "carrossel":
         filhos = []
@@ -177,7 +177,7 @@ def renovar_ig(tk):
 def validar():
     tk, res = tokens(), {}
     try:
-        res["instagram"] = ig("GET", "me", tk["ig"], fields="user_id,username,account_type")
+        res["instagram"] = ig("GET", IG_ID, tk["ig"], fields="username,followers_count")
     except Exception as e:
         res["instagram"] = "ERRO " + str(e)
     try:
@@ -192,8 +192,6 @@ def main():
     if "--validar" in sys.argv:
         return validar()
     tk = tokens()
-    if tk.get("ig"):
-        renovar_ig(tk)
     estado = ler("estado.json", {})
     agora = datetime.fromisoformat(os.environ["AGORA"]) if os.environ.get("AGORA") else datetime.now(BRT)
     for arq in sorted(os.listdir("fila")):
