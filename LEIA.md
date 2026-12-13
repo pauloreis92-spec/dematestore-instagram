@@ -1,0 +1,10 @@
+# Regras de conteúdo da @dematestore (definidas com o Paulo)
+
+- Visual claro, editorial e elegante (linha Zara/Mango): foto real como protagonista, peça inteira e sem cortes, textos finos (Cormorant Light + Inter Light), marca "DEMATÉ STORE" discreta. Texto nunca tapa a peça.
+- Fotos e vídeos vêm do site (Supabase, tabela products/product_videos). Joseane é a modelo; não usar close do rosto "tímida" de boca fechada; preferir o fundo original da foto.
+- Preço e tamanhos: sempre do site no dia; o publicador confere de novo na hora e não publica peça vendida ou com preço mudado.
+- Entrega grátis em Lages; malinha (provar em casa) SÓ para Lages, nunca prometer para fora. Frete grátis SC a partir de R$ 199 no site; até 3x sem juros no cartão no site. Não citar prazo de entrega. Sem desconto no Pix nem cupom de primeira compra.
+- Contato: direct do Instagram ou WhatsApp (49) 99941-2908. Site: usedemate.com.br.
+- Tom sempre positivo, sem emojis em excesso, sem escassez inventada.
+- Ritmo: até 3 publicações por dia (2 stories + 1 feed/carrossel/reel), intervalo mínimo de 1h30, nada entre 22h e 8h.
+- Trilhas: banco próprio gerado no ElevenLabs (trilhas/), alternar entre os reels.

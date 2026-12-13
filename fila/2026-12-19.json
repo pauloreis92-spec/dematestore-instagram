@@ -1,0 +1,53 @@
+[
+ {
+  "quando": "2026-12-19T11:00:00-03:00",
+  "tipo": "story",
+  "imagem": "artes/2026-12-19/s1.jpg",
+  "facebook": true,
+  "produtos": [
+   {
+    "id": "0f60f4f5-9fec-4344-a3a5-41a42b78101b",
+    "preco": 400.0,
+    "promo": null
+   }
+  ]
+ },
+ {
+  "quando": "2026-12-19T16:00:00-03:00",
+  "tipo": "story",
+  "imagem": "artes/2026-12-19/s2.jpg",
+  "facebook": true,
+  "produtos": [
+   {
+    "id": "dda4f483-d5a6-4e09-ae34-d91fadba6e5e",
+    "preco": 330.0,
+    "promo": null
+   }
+  ]
+ },
+ {
+  "quando": "2026-12-19T19:00:00-03:00",
+  "tipo": "reel",
+  "video": "videos/2026-12-19/jeans.mp4",
+  "capa": "videos/2026-12-19/jeans_capa.jpg",
+  "produtos": [
+   {
+    "id": "55ee3e62-34c0-41ad-a27f-b89e9e2b356d",
+    "preco": 330.0,
+    "promo": null
+   },
+   {
+    "id": "445cc127-6b8b-469c-acd9-21cd82f21d8f",
+    "preco": 330.0,
+    "promo": null
+   },
+   {
+    "id": "dda4f483-d5a6-4e09-ae34-d91fadba6e5e",
+    "preco": 330.0,
+    "promo": null
+   }
+  ],
+  "legenda": "Três jeans, três jeitos de usar.\n\nCalça Jeans Rosê: R$ 330 · tam. 36 38\nCalça Jeans Acinzentada: R$ 330 · tam. 36 38\nCalça Jeans: R$ 330 · tam. 36 40\n\nQual é a sua?\n\nAtendimento personalizado e entrega grátis em Lages. Em Lages você ainda pode provar em casa com a malinha Dematé.\nPeças no site usedemate.com.br · direct ou WhatsApp (49) 99941-2908\n\n#dematestore #modafeminina #lagessc #lages #serracatarinense #lookdodia",
+  "facebook": true
+ }
+]

@@ -1,0 +1,43 @@
+[
+ {
+  "quando": "2026-12-15T10:30:00-03:00",
+  "tipo": "story",
+  "imagem": "artes/2026-12-15/s1.jpg",
+  "facebook": true,
+  "produtos": [
+   {
+    "id": "cbc4341b-3bea-4000-8bbc-638550ea4c15",
+    "preco": 140.0,
+    "promo": 70.0
+   }
+  ]
+ },
+ {
+  "quando": "2026-12-15T15:30:00-03:00",
+  "tipo": "story",
+  "imagem": "artes/2026-12-15/s2.jpg",
+  "facebook": true,
+  "produtos": [
+   {
+    "id": "573aaa12-755a-49fd-9cdf-ea0a00ad4bb0",
+    "preco": 280.0,
+    "promo": null
+   }
+  ]
+ },
+ {
+  "quando": "2026-12-15T19:00:00-03:00",
+  "tipo": "reel",
+  "video": "videos/2026-12-15/camisa_oversized.mp4",
+  "capa": "videos/2026-12-15/camisa_oversized_capa.jpg",
+  "produtos": [
+   {
+    "id": "17b2b1b7-0300-47fa-ab4e-394cce71eb84",
+    "preco": 270.0,
+    "promo": null
+   }
+  ],
+  "legenda": "Camisa oversized rosé, leve e fluida. Aberta por cima do vestido, fechada com calça de alfaiataria ou com amarração na cintura.\n\nR$ 270 · tam. GG\n\nAtendimento personalizado e entrega grátis em Lages. Em Lages você ainda pode provar em casa com a malinha Dematé.\nPeças no site usedemate.com.br · direct ou WhatsApp (49) 99941-2908\n\n#dematestore #modafeminina #lagessc #lages #serracatarinense #lookdodia",
+  "facebook": true
+ }
+]

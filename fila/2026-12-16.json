@@ -1,0 +1,59 @@
+[
+ {
+  "quando": "2026-12-16T10:30:00-03:00",
+  "tipo": "story",
+  "imagem": "artes/2026-12-16/s1.jpg",
+  "facebook": true,
+  "produtos": [
+   {
+    "id": "008861ac-e18c-4267-8ce1-f29661bd5969",
+    "preco": 140.0,
+    "promo": 60.0
+   }
+  ]
+ },
+ {
+  "quando": "2026-12-16T15:30:00-03:00",
+  "tipo": "story",
+  "imagem": "artes/2026-12-16/s2.jpg",
+  "facebook": true
+ },
+ {
+  "quando": "2026-12-16T19:00:00-03:00",
+  "tipo": "carrossel",
+  "imagens": [
+   "artes/2026-12-16/festas_1.jpg",
+   "artes/2026-12-16/festas_2.jpg",
+   "artes/2026-12-16/festas_3.jpg",
+   "artes/2026-12-16/festas_4.jpg"
+  ],
+  "produtos": [
+   {
+    "id": "fbfa4a83-ed4a-42a7-afec-12687eef89e7",
+    "preco": 300.0,
+    "promo": null,
+    "imagem": "artes/2026-12-16/festas_1.jpg"
+   },
+   {
+    "id": "67160687-f561-4c49-ad37-f4c19fad56b7",
+    "preco": 250.0,
+    "promo": null,
+    "imagem": "artes/2026-12-16/festas_2.jpg"
+   },
+   {
+    "id": "fadb334d-a45e-4973-b769-83896adb1289",
+    "preco": 400.0,
+    "promo": null,
+    "imagem": "artes/2026-12-16/festas_3.jpg"
+   },
+   {
+    "id": "a1c3bd0d-fe40-4e41-ba37-0b947a4ce848",
+    "preco": 420.0,
+    "promo": null,
+    "imagem": "artes/2026-12-16/festas_4.jpg"
+   }
+  ],
+  "legenda": "Quatro vestidos para Natal e Ano-Novo, cada um com uma energia.\n\nVestido longo branco com barra de laise: R$ 300 · tam. P\nVestido poá gola alta: R$ 250 · tam. P\nVestido de tule estampado um ombro só: R$ 400 · tam. P\nVestido de couro P.U com faixa: R$ 420 · tam. P\n\nArrasta e conta nos comentários: qual é o seu para a ceia?\n\nAtendimento personalizado e entrega grátis em Lages. Em Lages você ainda pode provar em casa com a malinha Dematé.\nPeças no site usedemate.com.br · direct ou WhatsApp (49) 99941-2908\n\n#dematestore #modafeminina #lagessc #lages #serracatarinense #lookdodia",
+  "facebook": true
+ }
+]

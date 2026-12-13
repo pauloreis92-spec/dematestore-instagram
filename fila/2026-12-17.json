@@ -1,0 +1,43 @@
+[
+ {
+  "quando": "2026-12-17T10:30:00-03:00",
+  "tipo": "story",
+  "imagem": "artes/2026-12-17/s1.jpg",
+  "facebook": true,
+  "produtos": [
+   {
+    "id": "ba39e361-05d9-499e-bdf2-bfb30c5fac55",
+    "preco": 140.0,
+    "promo": 60.0
+   }
+  ]
+ },
+ {
+  "quando": "2026-12-17T15:30:00-03:00",
+  "tipo": "story",
+  "imagem": "artes/2026-12-17/s2.jpg",
+  "facebook": true,
+  "produtos": [
+   {
+    "id": "180682f4-7852-4afb-a07b-a050fd936883",
+    "preco": 450.0,
+    "promo": null
+   }
+  ]
+ },
+ {
+  "quando": "2026-12-17T19:00:00-03:00",
+  "tipo": "reel",
+  "video": "videos/2026-12-17/conjunto_off.mp4",
+  "capa": "videos/2026-12-17/conjunto_off_capa.jpg",
+  "produtos": [
+   {
+    "id": "6b6e478a-c235-41cf-9a01-5f149eef8376",
+    "preco": 300.0,
+    "promo": null
+   }
+  ],
+  "legenda": "Conjunto off-white de regata com cinto e calça ampla. Fresco para o verão e pronto para o Ano-Novo.\n\nR$ 300 · tam. P\n\nAtendimento personalizado e entrega grátis em Lages. Em Lages você ainda pode provar em casa com a malinha Dematé.\nPeças no site usedemate.com.br · direct ou WhatsApp (49) 99941-2908\n\n#dematestore #modafeminina #lagessc #lages #serracatarinense #lookdodia",
+  "facebook": true
+ }
+]

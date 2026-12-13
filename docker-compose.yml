@@ -1,0 +1,24 @@
+# Publicador da Dematé Store na VPS (Hostinger). Os tokens entram pelas variáveis do projeto no painel/API, nunca aqui.
+services:
+  publicador:
+    image: python:3.12-alpine
+    restart: unless-stopped
+    environment:
+      - IG_TOKEN=${IG_TOKEN}
+      - FB_PAGE_TOKEN=${FB_PAGE_TOKEN}
+      - TZ=America/Sao_Paulo
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ./data:/data
+    command:
+      - sh
+      - -c
+      - |
+        apk add -q --no-cache git tzdata
+        [ -d /data/repo/.git ] || git clone -q --depth 1 https://github.com/pauloreis92-spec/dematestore-instagram /data/repo
+        cd /data/repo && python3 publicar.py --validar
+        while true; do
+          cd /data/repo && git fetch -q --depth 1 origin main && git reset -q --hard origin/main
+          python3 publicar.py
+          sleep 60
+        done
