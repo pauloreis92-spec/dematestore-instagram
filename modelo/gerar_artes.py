@@ -14,7 +14,7 @@ CINZA = (110, 104, 98)
 
 def serif(sz, w="Light", italic=False):
     f = ImageFont.truetype(SERIF_I if italic else SERIF, sz)
-    f.set_variation_by_name(w)
+    f.set_variation_by_name(w + (" Italic" if italic and w != "Regular" else ("Italic" if italic else "")) if italic else w)
     return f
 
 

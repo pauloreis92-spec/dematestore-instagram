@@ -1,6 +1,6 @@
 [
  {
-  "quando": "2026-12-15T10:30:00-03:00",
+  "quando": "2026-12-15T09:30:00-03:00",
   "tipo": "story",
   "imagem": "artes/2026-12-15/s1.jpg",
   "facebook": true,
@@ -13,7 +13,20 @@
   ]
  },
  {
-  "quando": "2026-12-15T15:30:00-03:00",
+  "quando": "2026-12-15T12:30:00-03:00",
+  "tipo": "story",
+  "video": "videos/2026-12-15/sv_estampa.mp4",
+  "produtos": [
+   {
+    "id": "008861ac-e18c-4267-8ce1-f29661bd5969",
+    "preco": 140.0,
+    "promo": 60.0
+   }
+  ],
+  "facebook": true
+ },
+ {
+  "quando": "2026-12-15T15:00:00-03:00",
   "tipo": "story",
   "imagem": "artes/2026-12-15/s2.jpg",
   "facebook": true,
@@ -26,18 +39,38 @@
   ]
  },
  {
-  "quando": "2026-12-15T19:00:00-03:00",
+  "quando": "2026-12-15T18:30:00-03:00",
   "tipo": "reel",
-  "video": "videos/2026-12-15/camisa_oversized.mp4",
-  "capa": "videos/2026-12-15/camisa_oversized_capa.jpg",
+  "video": "videos/2026-12-15/achados.mp4",
+  "capa": "videos/2026-12-15/achados_capa.jpg",
   "produtos": [
    {
-    "id": "17b2b1b7-0300-47fa-ab4e-394cce71eb84",
-    "preco": 270.0,
-    "promo": null
+    "id": "ba39e361-05d9-499e-bdf2-bfb30c5fac55",
+    "preco": 140.0,
+    "promo": 60.0
+   },
+   {
+    "id": "8217c50d-1683-447a-81b8-e08db23e7edf",
+    "preco": 140.0,
+    "promo": 70.0
+   },
+   {
+    "id": "184d5e4a-87fa-4d00-942d-14959e04aa53",
+    "preco": 130.0,
+    "promo": 70.0
+   },
+   {
+    "id": "a7f7f4b5-180c-4ddf-acfe-3b906d56f661",
+    "preco": 240.0,
+    "promo": 80.0
+   },
+   {
+    "id": "008861ac-e18c-4267-8ce1-f29661bd5969",
+    "preco": 140.0,
+    "promo": 60.0
    }
   ],
-  "legenda": "Camisa oversized rosé, leve e fluida. Aberta por cima do vestido, fechada com calça de alfaiataria ou com amarração na cintura.\n\nR$ 270 · tam. GG\n\nAtendimento personalizado e entrega grátis em Lages. Em Lages você ainda pode provar em casa com a malinha Dematé.\nPeças no site usedemate.com.br · direct ou WhatsApp (49) 99941-2908\n\n#dematestore #modafeminina #lagessc #lages #serracatarinense #lookdodia",
+  "legenda": "Achados de até R$ 80, enquanto durarem. Muitas são peças únicas.\n\nBlusa Fúcsia: de R$ 140 por R$ 60 · tam. P\nSaia Pareô Midi: de R$ 140 por R$ 70 · tam. M\nBlusa Manga Longa: de R$ 130 por R$ 70 · tam. P\nCalça Crepe: de R$ 240 por R$ 80 · tam. P\nVestido Estampado: de R$ 140 por R$ 60 · tam. P\n\nViu a sua? Chama no direct que a gente separa.\n\nEm Lages a entrega é grátis e você pode provar em casa com a malinha Dematé. Para todo SC, compra pelo site com frete grátis acima de R$ 199 e até 3x sem juros.\nusedemate.com.br · direct ou WhatsApp (49) 99941-2908\n\n#dematestore #modafeminina #lagessc #lages #serracatarinense #lookdodia",
   "facebook": true
  }
 ]
