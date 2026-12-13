@@ -1,0 +1,14 @@
+[
+ {
+  "quando": "2026-12-13T21:20:00-03:00",
+  "tipo": "story",
+  "video": "videos/2026-12-13/story_larissa.mp4",
+  "produtos": [
+   {
+    "id": "62a7994e-f782-40e1-bff2-afa793d99ac9",
+    "preco": 160.0,
+    "promo": null
+   }
+  ]
+ }
+]
