@@ -203,7 +203,7 @@ def main():
             quando = datetime.fromisoformat(item["quando"])
             if quando > agora:
                 continue
-            redes = ["ig"] + (["fb"] if item.get("facebook") else [])
+            redes = ["ig"] + (["fb"] if item.get("facebook") and tk.get("fb_page") else [])
             pend = [r for r in redes if e.get(r) not in ("publicado", "perdido", "pulado")]
             if not pend:
                 continue
