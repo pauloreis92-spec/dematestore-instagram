@@ -13,6 +13,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps, ImageStat
 
 ALICE = "https://alice-dematestore.netlify.app/api/vps/"
 SEG = os.environ.get("ALICE_SECRET", "")
+CHAVE_ARQ = os.path.join(os.environ.get("DATA_DIR", "/data"), "vps_chave.txt")
 DATA = os.environ.get("DATA_DIR", "/data")
 REPO = os.path.join(DATA, "repo")
 ORIG = os.path.join(DATA, "material")
@@ -45,8 +46,21 @@ def gravar(caminho, obj):
     os.replace(tmp, caminho)
 
 
+def chave_vps():
+    """Na primeira vez a VPS se registra no app e guarda a própria chave aqui (só ela conhece)."""
+    if os.path.exists(CHAVE_ARQ):
+        return open(CHAVE_ARQ).read().strip()
+    req = urllib.request.Request(ALICE + "registro", data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=30) as r:
+        k = json.load(r)["chave"]
+    open(CHAVE_ARQ, "w").write(k)
+    os.chmod(CHAVE_ARQ, 0o600)
+    log("VPS registrada no app")
+    return k
+
+
 def api(rota, corpo=None, binario=None, cru=False, timeout=120):
-    dados, cab = None, {"x-alice-secret": SEG}
+    dados, cab = None, ({"x-alice-secret": SEG} if SEG else {"x-vps-key": chave_vps()})
     if binario is not None:
         dados, cab["Content-Type"] = binario, "application/octet-stream"
     elif corpo is not None:

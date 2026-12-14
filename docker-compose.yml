@@ -27,7 +27,6 @@ services:
     image: python:3.12-slim
     restart: unless-stopped
     environment:
-      - ALICE_SECRET=${ALICE_SECRET}
       - TZ=America/Sao_Paulo
       - PYTHONUNBUFFERED=1
     volumes:
