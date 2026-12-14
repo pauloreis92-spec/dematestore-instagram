@@ -1340,7 +1340,7 @@ def montar_series(reg):
     tentadas = set(ler(os.path.join(DATA, "series_tentadas.json"), []))
     por_peca = {}
     for mid, r in reg.items():
-        if (r.get("spec") and r.get("agendados") and not r.get("serie") and not r.get("repetido") and not r.get("recusado")
+        if (r.get("spec") and r.get("agendados") and not r.get("serie") and not r.get("especial") and not r.get("repetido") and not r.get("recusado")
                 and agora - r.get("em", 0) < 10 * 3600 and r.get("orig") and os.path.exists(r["orig"]) and _ainda_vai_sair(r)):
             for pid in {p["id"] for p in r["spec"].get("pecas") or [] if p.get("id")}:
                 por_peca.setdefault(pid, []).append(mid)
@@ -1359,6 +1359,268 @@ def montar_series(reg):
                 feitas.update(mids)
         except Exception as e:
             log("ERRO série", pid, e)
+        gravar(os.path.join(DATA, "material.json"), reg)
+
+
+# ---------------- MATERIAL ESPECIAL: ela manda os vídeos bons + o que quer; monto, ela aprova ou pede ajuste ----------------
+def _esp(pid, **campos):
+    try:
+        api("especial-marcar", dict(campos, id=pid))
+    except Exception as e:
+        log("aviso especial-marcar:", e)
+
+
+def _fala_com_tempos(palavras):
+    return " ".join(f"[{p['i']:.1f}]{p['p'].strip()}" if k % 6 == 0 else p["p"].strip() for k, p in enumerate(palavras or []))[:2500]
+
+
+def _rotulo_topo(texto, saida, grande=False):
+    """Rótulo do look (ou título) logo acima da legenda, no terço de baixo: longe do rosto e da roupa principal."""
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    txt = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(txt)
+    if grande:
+        f = serif(76 if len(texto) <= 20 else 62, "Medium")
+        d.text((W / 2, 1400), texto[:30], font=f, fill=(255, 255, 255, 255), anchor="ma")
+    else:
+        partes = [x.strip() for x in texto.split("·")]
+        espacado(d, W / 2, 1408, partes[0].upper()[:24], inter(26, "SemiBold"), (255, 255, 255, 255), gap=8)
+        if len(partes) > 1:
+            d.text((W / 2, 1448), partes[1][:34], font=serif(48, "Medium"), fill=(255, 255, 255, 255), anchor="ma")
+    som = txt.filter(ImageFilter.GaussianBlur(4))
+    s2 = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    s2.putalpha(som.getchannel("A").point(lambda a: int(a * 0.7)))
+    Image.alpha_composite(Image.alpha_composite(img, s2), txt).save(saida)
+    return saida
+
+
+def _cartao_final(pecas, saida):
+    CREME, ESCURO, OURO = (246, 240, 232), (34, 30, 27), (128, 96, 52)
+    img = Image.new("RGB", (W, H), CREME)
+    d = ImageDraw.Draw(img)
+    linhas_ = linhas_preco(pecas) if pecas else []
+    y = H / 2 - (62 * len(linhas_) + 330) / 2
+    espacado(d, W / 2, y, "DEMATESTORE", inter(26, "SemiBold"), OURO, gap=9)
+    y += 90
+    for t in linhas_:
+        d.text((W / 2, y), t, font=inter(42, "Medium"), fill=ESCURO, anchor="ma")
+        y += 64
+    y += 30
+    d.text((W / 2, y), "Chame no direct", font=serif(60, "Medium"), fill=ESCURO, anchor="ma")
+    y += 100
+    d.line((W / 2 - 40, y, W / 2 + 40, y), fill=OURO, width=2)
+    d.text((W / 2, y + 24), "usedemate.com.br", font=inter(34, "Regular"), fill=(110, 98, 86), anchor="ma")
+    img.save(saida, quality=95)
+    return saida
+
+
+def montar_especial(ped, plano, clipes, saida, abertura=True):
+    """Corta os trechos escolhidos, mantém a voz dela, legenda em uma linha, rótulo de cada look no alto,
+    título grande na abertura (atrás dela quando dá), transições suaves e cartão final com preço e site."""
+    tmp = saida + "_t"
+    os.makedirs(tmp, exist_ok=True)
+    F = 0.45
+    segs, durs = [], []
+    escolhas = [c for c in (plano.get("clipes") or []) if isinstance(c.get("idx"), int) and 0 <= c["idx"] < len(clipes)]
+    total_prev = len(escolhas) + 1
+    for k, c in enumerate(escolhas):
+        cl = clipes[c["idx"]]
+        _esp(ped["id"], progresso=40 + int(45 * k / total_prev), etapa=f"Editando o trecho {k + 1} de {len(escolhas)}")
+        seg = os.path.join(tmp, f"s{k}.mp4")
+        if cl["tipo"] == "video":
+            ini = max(0.0, float(c.get("inicio") or 0))
+            fim = min(cl["dur"], float(c.get("fim") or cl["dur"]))
+            if fim - ini < 1.5:
+                ini, fim = 0.0, cl["dur"]
+            pal = [dict(p, i=p["i"] - ini, f=p["f"] - ini) for p in (cl.get("palavras") or []) if ini <= p["i"] < fim]
+            corte = os.path.join(tmp, f"c{k}.mp4")
+            run(["ffmpeg", "-y", "-v", "error", "-ss", f"{ini:.2f}", "-t", f"{fim - ini:.2f}", "-i", cl["orig"], "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-c:a", "aac", "-b:a", "192k", corte])
+            spec = {"titulo": plano.get("titulo") if k == 0 else "", "pecas": [], "sem_titulo": k != 0}
+            base = corte
+            if k == 0 and abertura and spec["titulo"] and fim - ini >= 6:
+                try:
+                    base = video_com_abertura(corte, spec["titulo"], fim - ini, os.path.join(tmp, f"a{k}"))
+                except Exception as e:
+                    log("aviso abertura especial:", e)
+            rot = _rotulo_topo(c.get("rotulo") or "", os.path.join(tmp, f"r{k}.png")) if c.get("rotulo") else None
+            tit = None
+            atras = base.endswith(".j.mp4")
+            if k == 0 and spec["titulo"] and not atras:  # não deu para pôr atrás dela: título no rodapé, antes da legenda
+                tit = _rotulo_topo(spec["titulo"], os.path.join(tmp, f"t{k}.png"), grande=True)
+            leg_ini = 3.4 if k == 0 else (3.2 if rot else 0.2)
+            sb = sombra_baixo(os.path.join(tmp, f"sb{k}.png"))
+            fontes = FONTES.replace("\\", "/").replace(":", "\\:")
+            ent = ["-i", base, "-loop", "1", "-t", f"{fim - ini:.2f}", "-i", sb]
+            fc = f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,fps=30" + ("" if base.endswith((".j.mp4", ".n.mp4")) else ",eq=brightness=0.03:contrast=1.04:saturation=1.05,unsharp=5:5:0.5") + "[v0];[v0][1:v]overlay=0:0[v1]"
+            ult = "[v1]"
+            if tit:
+                ent += ["-loop", "1", "-t", f"{fim - ini:.2f}", "-i", tit]
+                ix = ent.count("-i") - 1
+                fc += f";[{ix}:v]format=rgba,fade=t=in:st=0:d=0.4:alpha=1,fade=t=out:st=2.8:d=0.4:alpha=1[ti];{ult}[ti]overlay=0:0[vt]"
+                ult = "[vt]"
+            if rot:
+                ent += ["-loop", "1", "-t", f"{fim - ini:.2f}", "-i", rot]
+                ix = ent.count("-i") - 1
+                st = 3.3 if k == 0 else 0.0
+                fc += f";[{ix}:v]format=rgba,fade=t=in:st={st}:d=0.4:alpha=1,fade=t=out:st={st + 2.6}:d=0.4:alpha=1[r];{ult}[r]overlay=0:0[v2]"
+                ult = "[v2]"
+                leg_ini = max(leg_ini, st + 3.1)
+            ass = legenda_ass(pal, os.path.join(tmp, f"l{k}.ass"), fim - ini, inicio=leg_ini) if pal else None
+            if ass:
+                fc += f";{ult}ass='{ass}':fontsdir='{fontes}'[v3]"
+                ult = "[v3]"
+            tem_audio = sondar(base)[3]
+            run(["ffmpeg", "-y", "-v", "error"] + ent + ["-filter_complex", fc, "-map", ult] + (["-map", "0:a"] if tem_audio else ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-map", f"{ent.count('-i')}:a", "-shortest"]) +
+                ["-t", f"{fim - ini:.2f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k", seg])
+            durs.append(fim - ini)
+        else:
+            D = 3.4
+            basef = os.path.join(tmp, f"f{k}.jpg")
+            foto_cheia(cl["orig"]).save(basef, quality=95)
+            rot = _rotulo_topo(c.get("rotulo") or " ", os.path.join(tmp, f"r{k}.png"))
+            run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-t", f"{D}", "-i", basef, "-loop", "1", "-t", f"{D}", "-i", rot, "-f", "lavfi", "-t", f"{D}", "-i", "anullsrc=r=44100:cl=stereo",
+                 "-filter_complex", f"[0:v]scale=1188:2112,zoompan=z='min(zoom+0.0007,1.07)':d={int(D * 30)}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={W}x{H}:fps=30,setsar=1[b];[b][1:v]overlay=0:0[v]",
+                 "-map", "[v]", "-map", "2:a", "-t", f"{D}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-ar", "44100", "-ac", "2", seg])
+            durs.append(D)
+        segs.append(seg)
+    # cartão final com preço por peça e o site
+    _esp(ped["id"], progresso=86, etapa="Montando o final com preço e site")
+    cart = _cartao_final(plano.get("pecas") or [], os.path.join(tmp, "final.jpg"))
+    segf = os.path.join(tmp, "final.mp4")
+    run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-t", "3.6", "-i", cart, "-f", "lavfi", "-t", "3.6", "-i", "anullsrc=r=44100:cl=stereo", "-vf", f"scale={W}:{H},setsar=1,fps=30",
+         "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-ar", "44100", "-ac", "2", segf])
+    segs.append(segf)
+    durs.append(3.6)
+    # junta com transições suaves (imagem e som), música baixinha por baixo da voz dela
+    ent = []
+    for sg in segs:
+        ent += ["-i", sg]
+    fc, va, aa, off = [], "[0:v]", "[0:a]", 0.0
+    for i in range(1, len(segs)):
+        off += durs[i - 1] - F
+        fc.append(f"{va}[{i}:v]xfade=transition=fade:duration={F}:offset={off:.2f}[x{i}]")
+        fc.append(f"{aa}[{i}:a]acrossfade=d={F}[y{i}]")
+        va, aa = f"[x{i}]", f"[y{i}]"
+    total = sum(durs) - F * (len(segs) - 1)
+    n = len(segs)
+    fc.append(f"{aa}loudnorm=I=-16:TP=-1.5[voz];[{n}:a]volume=0.10,afade=t=in:d=1,afade=t=out:st={max(0, total - 1.5):.2f}:d=1.5[mus];[voz][mus]amix=inputs=2:duration=first:normalize=0[a]")
+    run(["ffmpeg", "-y", "-v", "error"] + ent + ["-stream_loop", "-1", "-i", trilha(), "-filter_complex", ";".join(fc), "-map", va, "-map", "[a]",
+         "-t", f"{total:.2f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", saida])
+    shutil.rmtree(tmp, ignore_errors=True)
+    return total
+
+
+def processar_especial(ped, reg):
+    pid = ped["id"]
+    if ped["status"] == "aprovado":
+        return aprovar_especial(ped)
+    faltam = [m for m in ped.get("itens", []) if not (reg.get(m, {}).get("orig") and os.path.exists(reg[m]["orig"]))]
+    if faltam:
+        _esp(pid, status="na_fila", etapa="Trazendo os vídeos para editar", progresso=4)
+        return
+    _esp(pid, status="editando", progresso=8, etapa="Assistindo os vídeos e ouvindo a sua fala")
+    clipes = []
+    for k, mid in enumerate(ped["itens"]):
+        r = reg[mid]
+        video = r["orig"].lower().endswith((".mp4", ".mov", ".m4v", ".webm")) or "video" in (r.get("info") or {}).get("tipo", "")
+        cl = {"mid": mid, "orig": r["orig"], "tipo": "video" if video else "foto"}
+        if video:
+            dur = sondar(r["orig"])[0]
+            cl["dur"] = dur
+            if r.get("palavras") is None or not r.get("transcrito"):
+                mp3 = r["orig"] + ".mp3"
+                run(["ffmpeg", "-y", "-v", "error", "-i", r["orig"], "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", "-t", "300", mp3])
+                try:
+                    tr = api("transcrever", binario=open(mp3, "rb").read())
+                    r["fala_txt"], r["palavras"], r["transcrito"] = tr.get("texto", ""), tr.get("palavras") or [], True
+                finally:
+                    os.remove(mp3)
+            cl["palavras"] = r.get("palavras") or []
+            cl["fala"] = _fala_com_tempos(cl["palavras"])
+            cl["quadros"] = [{"t": round(dur * (i + 1) / 7, 1), "img": b64(q, 512)} for i, q in enumerate(quadros(r["orig"], dur, 6))]
+        else:
+            cl["dur"] = 0
+            cl["quadros"] = [{"t": 0, "img": b64(ImageOps.exif_transpose(Image.open(r["orig"])).convert("RGB"), 768)}]
+        clipes.append(cl)
+        _esp(pid, progresso=8 + int(20 * (k + 1) / len(ped["itens"])))
+    _esp(pid, progresso=30, etapa="Pensando na montagem do jeito que você pediu")
+    plano = api("especial-plano", {"pedido": ped.get("pedido", ""), "ajustes": ped.get("ajustes") or [], "versao_anterior": ped.get("plano"),
+                                   "problemas": ped.get("problemas", ""), "clipes": [{k: v for k, v in c.items() if k in ("tipo", "dur", "fala", "quadros")} for c in clipes]}, timeout=240)
+    if plano.get("duvida"):
+        _esp(pid, status="duvida", etapa=plano["duvida"], progresso=30)
+        api("avisar", {"texto": f"Alice aqui, sobre o seu material especial: {plano['duvida']} Pode responder na aba Material, em Material especial."})
+        return
+    for k in ("titulo", "legenda", "resumo"):
+        plano[k] = corrigir_texto(plano.get(k) or "")
+    for c in plano.get("clipes") or []:
+        c["rotulo"] = corrigir_texto(c.get("rotulo") or "")
+    versao = int(ped.get("versao") or 0) + 1
+    saida = os.path.join(MIDIA, f"{pid}_v{versao}.mp4")
+    spec_rev = {"pecas": plano.get("pecas") or []}
+    ok, problemas = False, ""
+    for abertura in (True, False):
+        montar_especial(ped, plano, clipes, saida, abertura=abertura)
+        _esp(pid, progresso=92, etapa="Conferindo cada detalhe antes de te mostrar")
+        rv = revisar_video(saida, spec_rev)
+        if rv.get("ok"):
+            ok = True
+            break
+        problemas = rv.get("problemas") or "não passou na revisão"
+        log("REVISAO ESPECIAL", pid, problemas)
+    if not ok:
+        tent = int(ped.get("tentativas") or 0) + 1
+        if tent < 2:
+            _esp(pid, status="ajuste", tentativas=tent, problemas=problemas, etapa="Não ficou no padrão, estou refazendo", progresso=10)
+        else:
+            _esp(pid, status="duvida", tentativas=tent, etapa=f"Não consegui deixar no padrão ({problemas[:160]}). Me diga como prefere que eu monte.", progresso=30)
+        return
+    capa = os.path.join(MIDIA, f"{pid}_v{versao}.jpg")
+    run(["ffmpeg", "-y", "-v", "error", "-ss", "1.2", "-i", saida, "-frames:v", "1", "-vf", "scale=540:-2", capa])
+    dur = sondar(saida)[0]
+    _esp(pid, status="pronto", progresso=100, versao=versao, plano={k: plano.get(k) for k in ("titulo", "clipes", "legenda", "resumo")}, pecas=plano.get("pecas") or [],
+         video=URL_MIDIA + os.path.basename(saida), capa=URL_MIDIA + os.path.basename(capa), duracao=round(dur, 1), tentativas=0, problemas="",
+         etapa=plano.get("resumo") or "Pronto. Confira e me diga se está ótimo ou se quer mudar algo.", formato_sugerido=plano.get("formato") or "reel")
+    api("avisar", {"texto": f"Alice aqui. Seu material especial \"{plano.get('titulo') or ''}\" está pronto. Confira na aba Material e me diga se está ótimo ou se quer mudar algo."})
+    log("ESPECIAL PRONTO", pid, versao, round(dur, 1))
+
+
+def aprovar_especial(ped):
+    pid = ped["id"]
+    video = os.path.join(MIDIA, os.path.basename(ped.get("video") or ""))
+    if not os.path.exists(video):
+        _esp(pid, status="duvida", etapa="Não achei o vídeo pronto. Me peça um ajuste que eu monto de novo.")
+        return
+    prod = [{"id": p["id"], "preco": p["preco"], "promo": p.get("promo")} for p in ped.get("pecas") or [] if p.get("id")]
+    quando = []
+    if ped.get("destino") in ("reel", "ambos"):
+        t = agendar({"tipo": "reel", "video": URL_MIDIA + os.path.basename(video), "capa": ped.get("capa"), "legenda": corrigir_texto(ped.get("plano", {}).get("legenda") or ""), "produtos": prod, "origem": pid})
+        quando.append(("Reel", t))
+    if ped.get("destino") in ("story", "ambos"):
+        st = video
+        if sondar(video)[0] > 59:
+            st = video.replace(".mp4", "_story.mp4")
+            run(["ffmpeg", "-y", "-v", "error", "-i", video, "-t", "59", "-c", "copy", st])
+        t = agendar({"tipo": "story", "video": URL_MIDIA + os.path.basename(st), "produtos": prod, "origem": pid}, prioridade=True)
+        quando.append(("Story", t))
+    txt = " · ".join(f"{k} {t:%d/%m às %H:%M}" for k, t in quando if t) or "sem horário livre nos próximos dias"
+    _esp(pid, status="agendado", etapa=txt, quando=next((t.isoformat() for _, t in quando if t), None))
+    log("ESPECIAL AGENDADO", pid, txt)
+
+
+def especiais(reg):
+    try:
+        lista = api("especiais")
+    except Exception as e:
+        log("aviso especiais:", e)
+        return
+    for ped in lista:
+        if ped["status"] == "editando" and time.time() * 1000 - ped.get("atualizado", 0) < 20 * 60e3:
+            continue  # outra volta já está editando
+        try:
+            processar_especial(ped, reg)
+        except Exception as e:
+            log("ERRO especial", ped["id"], e)
+            _esp(ped["id"], status="ajuste", etapa="Deu um erro na edição, vou tentar de novo", progresso=5)
         gravar(os.path.join(DATA, "material.json"), reg)
 
 
@@ -1428,9 +1690,10 @@ def main():
             continue
         try:
             orig = baixar(info)
-            reg[info["id"]] = {"orig": orig, "info": info, "em": time.time(), "pendente": True, "erros": 0}
+            esp = bool(info.get("especial"))
+            reg[info["id"]] = {"orig": orig, "info": info, "em": time.time(), "pendente": not esp, "erros": 0, "especial": info.get("especial")}
             gravar(os.path.join(DATA, "material.json"), reg)
-            api("marcar", {"id": info["id"], "status": "na_vps", "apagarPartes": True})
+            api("marcar", {"id": info["id"], "status": "especial" if esp else "na_vps", "apagarPartes": True})
         except Exception as e:
             log("ERRO baixando", info.get("id"), e)
     # 2) edita e agenda (na ordem em que ela mandou)
@@ -1449,6 +1712,7 @@ def main():
                 except Exception:
                     pass
         gravar(os.path.join(DATA, "material.json"), reg)
+    especiais(reg)
     try:
         montar_series(reg)
     except Exception as e:
