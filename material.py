@@ -199,10 +199,10 @@ def camada_texto(spec, so_marca=False, posicao="base", estilo="noite"):
         y += altura[k]
     if posicao == "topo":
         # marca discreta no rodapé
-        espacado(d, W / 2, H - 120, "DEMATÉ STORE", serif(30, "SemiBold"), COR, gap=9)
+        espacado(d, W / 2, H - 120, "DemateStore", serif(38, "SemiBold"), COR, gap=1)
     else:
         d.line((W / 2 - 40, y + 18, W / 2 + 40, y + 18), fill=(OURO if claro else (255, 255, 255, 230)), width=2)
-        espacado(d, W / 2, y + 34, "DEMATÉ STORE", serif(31, "SemiBold"), COR, gap=9)
+        espacado(d, W / 2, y + 34, "DemateStore", serif(39, "SemiBold"), COR, gap=1)
     if not claro:
         som = txt.filter(ImageFilter.GaussianBlur(3))
         som2 = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -388,7 +388,7 @@ def _linhas_texto(d, spec, larg, estilo):
             linhas.append(("pre", l, f_pre, int(54 * k)))
     if spec.get("chamada"):
         linhas.append(("cha", spec["chamada"][:40], f_cha, int(56 * k)))
-    linhas.append(("marca", "DEMATÉ STORE", serif(int(26 * k), "SemiBold"), int(60 * k)))
+    linhas.append(("marca", "DemateStore", serif(int(34 * k), "SemiBold"), int(64 * k)))
     return linhas, sum(a for *_, a in linhas)
 
 
@@ -490,10 +490,10 @@ def _tela_cheia_compor(base, mcd, spec, saida, estilo):
         elif k == "cha":
             d.text((xa, y + 8), t, font=f, fill=(244, 240, 234, 255), anchor=al)
         elif k == "marca":
-            w_ = sum(d.textlength(ch, font=f) + 7 for ch in t) - 7
+            w_ = sum(d.textlength(ch, font=f) + 1 for ch in t) - 1
             x0m = xa if al == "la" else xa - w_
             d.line((x0m, y + 14, x0m + 60, y + 14) if al == "la" else (xa - 60, y + 14, xa, y + 14), fill=(236, 214, 170, 230), width=2)
-            espacado(d, x0m + w_ / 2, y + 28, t, f, (255, 255, 255, 240), gap=7)
+            espacado(d, x0m + w_ / 2, y + 24, t, f, (255, 255, 255, 240), gap=1)
         y += a
     som = txt.filter(ImageFilter.GaussianBlur(3))
     s2 = Image.new("RGBA", (W, H), (0, 0, 0, 0))

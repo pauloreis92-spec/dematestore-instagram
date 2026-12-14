@@ -104,7 +104,7 @@ def story(spec, saida):
         d.text((W / 2, y + 6), spec["chamada"], font=inter(30, "Light"), fill=(255, 255, 255), anchor="ma")
         y += 46
     d.line((W / 2 - 40, y + 18, W / 2 + 40, y + 18), fill=(255, 255, 255), width=1)
-    espacado(d, (W / 2, y + 36), "DEMATÉ STORE", serif(30, "Regular"), (255, 255, 255), gap=9)
+    espacado(d, (W / 2, y + 36), "DemateStore", serif(38, "Regular"), (255, 255, 255), gap=1)
     img.save(saida, quality=93)
 
 

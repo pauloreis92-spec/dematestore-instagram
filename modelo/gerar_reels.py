@@ -26,7 +26,7 @@ def overlay(titulo, sub):
         y += 96
     d.text((W / 2, y + 10), sub, font=inter(40, "Light"), fill=(255, 255, 255, 255), anchor="ma")
     d.line((W / 2 - 40, y + 86, W / 2 + 40, y + 86), fill=(255, 255, 255, 255), width=1)
-    espacado(d, (W / 2, y + 104), "DEMATÉ STORE", serif(30, "Regular"), (255, 255, 255, 255), gap=9)
+    espacado(d, (W / 2, y + 104), "DemateStore", serif(38, "Regular"), (255, 255, 255, 255), gap=1)
     return np.array(lay)
 
 
