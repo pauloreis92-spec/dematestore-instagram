@@ -424,6 +424,9 @@ def processar(info, reg):
         if not ok:
             return recusar(info, r, reg, motivo)
         a = api("analisar", {"tipo": "foto", "imagens": [b64(ImageOps.exif_transpose(Image.open(orig)).convert("RGB"), 1024)], "nota": info.get("nota", ""), "resposta": info.get("resposta", "")}, timeout=180)
+    # análise incompleta (erro da IA): não posta, tenta de novo na próxima volta
+    if not isinstance(a, dict) or "ok" not in a or (a.get("ok") and not a.get("duvida") and not a.get("titulo")):
+        raise RuntimeError("análise incompleta: " + json.dumps(a, ensure_ascii=False)[:200])
     r["analise"] = a
     if not a.get("ok", True):
         return recusar(info, r, reg, a.get("motivo") or "a IA não aprovou a qualidade")
