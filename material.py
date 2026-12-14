@@ -479,7 +479,7 @@ def processar(info, reg):
     if not a.get("ok", True):
         return recusar(info, r, reg, a.get("motivo") or "a IA não aprovou a qualidade")
     # dúvida de preço/peça: não posta, pergunta para a Joseane (ela responde no app)
-    if a.get("duvida") and not info.get("resposta"):
+    if a.get("duvida"):
         r["pendente"] = False
         r["aguardando"] = True
         api("marcar", {"id": info["id"], "status": "duvida", "motivo": a["duvida"]})
@@ -528,7 +528,8 @@ def processar(info, reg):
             if rv.get("foto_ruim"):
                 break
         if not aprovado:
-            return recusar(info, r, reg, f"não ficou no padrão para postar ({problemas})")
+            # problema de arte/preço (não da foto dela): não incomoda a Joseane, fica para revisão
+            return recusar(info, r, reg, f"não ficou no padrão para postar ({problemas})", avisar=False)
         t = agendar({"tipo": "story", "imagem": URL_MIDIA + os.path.basename(out), "produtos": produtos, "origem": info["id"]})
         agendados.append(("story", t))
     r["agendados"] = [(k, t.isoformat() if t else None) for k, t in agendados]
@@ -543,17 +544,18 @@ def revisar(caminho, spec):
     """Confere a arte pronta como um diretor de arte: corte, enquadramento, texto tapando peça/rosto, nitidez, preço por peça."""
     try:
         return api("revisar", {"imagem": b64(Image.open(caminho).convert("RGB"), 1080),
-                               "pecas": [{"nome": p.get("nome"), "preco": p.get("preco"), "tamanhos": p.get("tamanhos")} for p in spec.get("pecas") or []]}, timeout=120)
+                               "pecas": [{"nome": p.get("nome"), "preco": p.get("preco"), "promo": p.get("promo"), "tamanhos": p.get("tamanhos")} for p in spec.get("pecas") or []]}, timeout=120)
     except Exception as e:
         # sem revisão não posta: erro volta para a fila e tenta de novo
         raise RuntimeError("revisão indisponível: " + str(e)[:150])
 
 
-def recusar(info, r, reg, motivo):
+def recusar(info, r, reg, motivo, avisar=True):
     r["recusado"] = motivo
     r["pendente"] = False
     api("marcar", {"id": info["id"], "status": "recusado", "motivo": motivo})
-    api("avisar", {"texto": f"Alice aqui. Não postei um material que você mandou ({info.get('nome', 'arquivo')}): {motivo}. Se puder, grava de novo que eu edito e posto."})
+    if avisar:
+        api("avisar", {"texto": f"Alice aqui. Não postei um material que você mandou ({info.get('nome', 'arquivo')}): {motivo}. Se puder, grava de novo que eu edito e posto."})
     log("RECUSADO", info["id"], motivo)
 
 
