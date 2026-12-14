@@ -896,7 +896,8 @@ def corrigir_texto(t):
         return t
     import re as _re
     for a, b in ((r"\bpros\b", "para os"), (r"\bpras\b", "para as"), (r"\bpro\b", "para o"), (r"\bpra\b", "para"),
-                 (r"\bPro\b", "Para o"), (r"\bPra\b", "Para"), (r"\btá\b", "está"), (r"\bTá\b", "Está")):
+                 (r"\bPro\b", "Para o"), (r"\bPra\b", "Para"), (r"\btá\b", "está"), (r"\bTá\b", "Está"),
+                 (r"\bChama no direct\b", "Chame no direct"), (r"\bchama no direct\b", "chame no direct")):
         t = _re.sub(a, b, t)
     return t
 
@@ -956,11 +957,15 @@ def processar(info, reg):
         r["pendente"] = False
         r["aguardando"] = True
         api("marcar", {"id": info["id"], "status": "duvida", "motivo": a["duvida"], "mini": r.get("mini")})
-        api("avisar", {"texto": f"Alice aqui. Antes de postar um material seu fiquei com uma dúvida: {a['duvida']} Pode me responder aqui mesmo, por texto ou áudio."})
+        # no máximo um aviso a cada 20 min: as perguntas ficam juntas na aba Material
+        est = ler(os.path.join(DATA, "aviso_duvida.json"), {})
+        if time.time() - est.get("em", 0) > 20 * 60:
+            api("avisar", {"texto": f"Alice aqui. Antes de postar seu material fiquei com uma dúvida: {a['duvida']} Se aparecerem outras, deixo todas juntas na aba Material, em \"Perguntas da Alice\". Pode me responder aqui mesmo, por texto ou áudio."})
+            gravar(os.path.join(DATA, "aviso_duvida.json"), {"em": time.time()})
         log("DUVIDA", info["id"], a["duvida"])
         return
     if a.get("fornecedor"):
-        a["chamada"] = a.get("chamada") or "Chama no direct"
+        a["chamada"] = a.get("chamada") or "Chame no direct"
     spec = {k: corrigir_texto(a.get(k)) for k in ("selo", "titulo", "linha", "chamada")}
     spec["pecas"] = a.get("pecas") or []
     nov = a.get("novidade") or {}
@@ -1036,7 +1041,7 @@ def impressao_visual(orig, video):
     else:
         im = ImageOps.exif_transpose(Image.open(orig))
     g = im.convert("L").resize((17, 16), Image.LANCZOS)
-    px = list(g.getdata())
+    px = list(g.tobytes())
     bits = 0
     for y in range(16):
         for x in range(16):
@@ -1242,7 +1247,7 @@ def criar_serie(pid, mids, reg):
         mid = mids[lk["melhor"]]
         r = reg[mid]
         spec2 = dict(r["spec"])
-        spec2.update({"selo": f"LOOK {k} DE {n}", "titulo": titulo, "chamada": spec2.get("chamada") or "Chama no direct"})
+        spec2.update({"selo": f"LOOK {k} DE {n}", "titulo": titulo, "chamada": spec2.get("chamada") or "Chame no direct"})
         if r.get("tipo") == "video":
             out = os.path.join(MIDIA, mid + "_serie.mp4")
             editar_video(r["orig"], spec2, out, sondar(r["orig"])[0], len((r.get("fala_txt") or "").split()) >= 6, maximo=45, palavras=r.get("palavras"))
