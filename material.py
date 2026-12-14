@@ -530,43 +530,67 @@ def _t(seg):
 
 
 def legenda_ass(palavras, saida, ate):
-    """Legenda elegante: grupos de até 4 palavras, a palavra falada acende em champanhe; fonte Inter, contorno suave."""
+    """Legenda calma e legível: a frase aparece inteira (até 2 linhas curtas), fica parada no mesmo lugar
+    (terço de baixo, acima da marca e fora dos botões do Instagram) e só troca quando a próxima frase começa.
+    Cada frase fica pelo menos 1,6 s na tela; frases curtas demais juntam com a seguinte. Nada pula nem cresce."""
     ps = [p for p in (palavras or []) if p.get("p", "").strip() and p.get("i", 0) < ate]
     if not ps:
         return None
     grupos, atual = [], []
     for p in ps:
-        if atual and (len(atual) >= 4 or p["i"] - atual[-1]["f"] > 0.7 or atual[-1]["p"].strip()[-1:] in ".!?"):
+        letras = sum(len(q["p"].strip()) + 1 for q in atual) + len(p["p"].strip())
+        fim_frase = atual and atual[-1]["p"].strip()[-1:] in ".!?"
+        if atual and (letras > 44 or p["i"] - atual[-1]["f"] > 0.9 or (fim_frase and len(atual) >= 3)):
             grupos.append(atual)
             atual = []
         atual.append(p)
     if atual:
         grupos.append(atual)
-    linhas = []
+    # junta frase curta (menos de 1,6 s) com a próxima, se couber
+    juntos = []
     for g in grupos:
-        fim_grupo = min(g[-1]["f"] + 0.25, ate)
-        for k, p in enumerate(g):
-            ini = p["i"]
-            fim = g[k + 1]["i"] if k + 1 < len(g) else fim_grupo
-            if fim <= ini:
-                continue
-            txt = " ".join(("{\\c&H6DC4F2&\\fscx112\\fscy112}" + q["p"].strip() + "{\\c&HFFFFFF&\\fscx100\\fscy100}") if j == k else q["p"].strip() for j, q in enumerate(g))
-            efeito = "{\\fad(90,0)}" if k == 0 else ""
-            linhas.append(f"Dialogue: 0,{_t(ini)},{_t(fim)},Fala,,0,0,0,,{efeito}{txt}")
+        if juntos and juntos[-1][-1]["p"].strip()[-1:] not in ".!?" and (juntos[-1][-1]["f"] - juntos[-1][0]["i"] < 1.6) and sum(len(q["p"].strip()) + 1 for q in juntos[-1] + g) <= 52:
+            juntos[-1] = juntos[-1] + g
+        else:
+            juntos.append(g)
+    linhas = []
+    for gi, g in enumerate(juntos):
+        ini = g[0]["i"]
+        prox = juntos[gi + 1][0]["i"] if gi + 1 < len(juntos) else ate
+        fim = min(max(g[-1]["f"] + 0.6, ini + 1.6), prox, ate)
+        if fim <= ini:
+            continue
+        palavras_g = [q["p"].strip() for q in g]
+        texto = " ".join(palavras_g)
+        if len(texto) > 26:  # quebra em 2 linhas equilibradas
+            melhor = min(range(1, len(palavras_g)), key=lambda k: abs(len(" ".join(palavras_g[:k])) - len(" ".join(palavras_g[k:]))))
+            texto = " ".join(palavras_g[:melhor]) + "\\N" + " ".join(palavras_g[melhor:])
+        linhas.append(f"Dialogue: 0,{_t(ini)},{_t(fim)},Fala,,0,0,0,,{{\\fad(150,120)}}{texto}")
     cab = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
 PlayResY: {H}
-WrapStyle: 0
+WrapStyle: 2
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Fala,Inter SemiBold,66,&H00FFFFFF,&H00FFFFFF,&H64000000,&H8C000000,0,0,0,0,100,100,0.5,0,1,2.2,1.6,2,90,90,660,1
+Style: Fala,Inter Medium,54,&H00FFFFFF,&H00FFFFFF,&H50000000,&H96000000,0,0,0,0,100,100,0.3,0,1,1.4,2.2,2,80,80,470,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     open(saida, "w", encoding="utf-8").write(cab + "\n".join(linhas) + "\n")
+    return saida
+
+
+def sombra_baixo(saida):
+    """Escurece de leve só a parte de baixo (atrás da legenda e da marca), para ler bem em roupa ou fundo claro."""
+    import numpy as np
+    y = np.arange(H, dtype=np.float32) / H
+    a = np.clip((y - 0.55) / 0.17, 0, 1) ** 1.4 * 115 + np.clip((y - 0.72) / 0.28, 0, 1) * 60
+    arr = np.zeros((H, W, 4), dtype=np.uint8)
+    arr[:, :, 3] = a.astype(np.uint8)[:, None]
+    Image.fromarray(arr, "RGBA").save(saida)
     return saida
 
 
@@ -583,11 +607,15 @@ def editar_video(orig, spec, saida, dur, com_fala, maximo=45, palavras=None):
           f"[2:v]format=rgba,fade=t=in:st={fade_txt + 0.6:.1f}:d=0.8:alpha=1[m];"
           f"[v0][t]overlay=0:0[v1];[v1][m]overlay=0:0[v]")
     ass = legenda_ass(palavras, saida + ".ass", dur_out) if com_fala else None
+    extra = []
     if ass:
         fontes = FONTES.replace("\\", "/").replace(":", "\\:")
+        sb = sombra_baixo(saida + ".sb.png")
+        extra = ["-loop", "1", "-t", f"{dur_out:.2f}", "-i", sb]
+        vf = vf.replace("[v0][t]overlay=0:0[v1]", "[v0][3:v]overlay=0:0[v0b];[v0b][t]overlay=0:0[v1]")
         vf = vf[:-3] + f"[vl];[vl]ass='{ass}':fontsdir='{fontes}'[v]"
     cmd = ["ffmpeg", "-y", "-v", "error", "-t", f"{dur_out:.2f}", "-i", orig, "-loop", "1", "-t", f"{dur_out:.2f}", "-i", ov,
-           "-loop", "1", "-t", f"{dur_out:.2f}", "-i", marca]
+           "-loop", "1", "-t", f"{dur_out:.2f}", "-i", marca] + extra
     if com_fala:
         cmd += ["-filter_complex", vf + ";[0:a]loudnorm=I=-16:TP=-1.5,afade=t=out:st=" + f"{max(0, dur_out - 0.8):.2f}:d=0.8[a]",
                 "-map", "[v]", "-map", "[a]"]
@@ -597,7 +625,7 @@ def editar_video(orig, spec, saida, dur, com_fala, maximo=45, palavras=None):
     cmd += ["-t", f"{dur_out:.2f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", "30",
             "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", saida]
     run(cmd)
-    for f in (ov, marca, saida + ".ass"):
+    for f in (ov, marca, saida + ".ass", saida + ".sb.png"):
         if os.path.exists(f):
             os.remove(f)
 
