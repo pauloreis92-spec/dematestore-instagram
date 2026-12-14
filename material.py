@@ -331,18 +331,28 @@ INTERVALO_MIN = 30    # minutos entre um post e outro
 GRADE_REEL = ["12:00", "19:45", "18:45", "21:40"]
 
 
+def ritmo():
+    """O que os números ensinaram: quantos posts por dia e os horários que mais alcançam (vem do metricas.py)."""
+    ap = ler(os.path.join(DATA, "aprendizado_metricas.json"), {})
+    maximo = int(ap.get("max_dia") or MAX_DIA)
+    boas = ap.get("melhores_horas") or []
+    grade = sorted(GRADE, key=lambda hm: (0 if int(hm[:2]) in boas[:6] else 1, hm)) if boas else GRADE
+    return maximo, grade
+
+
 def proximo_horario(prioridade=False, reel=False):
     agora = datetime.now(BRT)
+    maximo, grade = ritmo()
     for k in range(0, 4):
         dia = (agora + timedelta(days=k)).date()
         ocup = horarios_ocupados(dia.isoformat())
         do_dia = ler(os.path.join(EXTRA, f"{dia}.json"), []) + ler(os.path.join(REPO, "fila", f"{dia}.json"), [])
-        if len(do_dia) >= MAX_DIA and not prioridade:
+        if len(do_dia) >= maximo and not prioridade:
             continue
         if reel and len([x for x in do_dia if x.get("tipo") in ("reel", "carrossel", "feed")]) >= MAX_REELS_DIA:
             continue
         base = datetime.combine(dia, datetime.min.time(), BRT)
-        for hm in (GRADE_REEL if reel else []) + GRADE:
+        for hm in (GRADE_REEL if reel else []) + grade:
             h_, m_ = map(int, hm.split(":"))
             t = base.replace(hour=h_, minute=m_)
             if t >= agora + timedelta(minutes=12) and all(abs((t - o).total_seconds()) >= INTERVALO_MIN * 60 for o in ocup):
@@ -559,6 +569,11 @@ def main():
                 except Exception:
                     pass
         gravar(os.path.join(DATA, "material.json"), reg)
+    try:
+        import metricas
+        metricas.main(enviar=lambda rota, corpo: api(rota, corpo))
+    except Exception as e:
+        log("aviso métricas:", e)
     if datetime.now(BRT).minute < 5:
         limpar(reg, avisos)
         gravar(os.path.join(DATA, "material.json"), reg)
