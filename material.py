@@ -3,7 +3,7 @@
 2. Confere qualidade (resolução, nitidez, luz). Material fraco não vai ao ar: a Joseane recebe um aviso para regravar.
 3. A IA (no app) identifica a peça pelo catálogo e ouve a fala do vídeo; o preço vem sempre do site.
 4. Edita: story 1080x1920 com texto legível e marca; vídeo com a fala dela (ou trilha se não falar); reel quando ela fala da peça.
-5. Agenda no meio da fila programada (mín. 40 min entre posts, 8h-22h, até 12 automáticos/dia) em /data/extra/AAAA-MM-DD.json,
+5. Agenda no meio da fila programada (mín. 40 min entre posts, 8h-22h, até 20 automáticos/dia (3 reels)) em /data/extra/AAAA-MM-DD.json,
    que o publicador lê. Os arquivos editados ficam em /data/midia e são servidos em https://srv2109037.hstgr.cloud/dm/.
 6. Limpa: peça vendida -> apaga o material dela; teto de 20 GB com avisos em 80/95/100%."""
 import base64, io, json, os, random, shutil, subprocess, sys, time, urllib.request
@@ -270,7 +270,11 @@ def horarios_ocupados(dia):
 
 
 # horários nobres do perfil: o material do dia é espalhado por eles (não sai tudo de uma vez)
-GRADE = ["09:00", "10:30", "12:00", "13:15", "14:30", "16:00", "17:30", "18:45", "19:45", "20:45", "21:40"]
+# a Joseane já costuma ter ~20 stories por dia: grade a cada 40 min das 8h30 às 22h (21 horários)
+GRADE = [f"{(510 + 40 * i) // 60:02d}:{(510 + 40 * i) % 60:02d}" for i in range(21)]
+MAX_DIA = 20          # posts automáticos por dia (stories + reels), abaixo do limite da Meta
+MAX_REELS_DIA = 3
+INTERVALO_MIN = 30    # minutos entre um post e outro
 GRADE_REEL = ["12:00", "19:45", "18:45", "21:40"]
 
 
@@ -279,21 +283,23 @@ def proximo_horario(prioridade=False, reel=False):
     for k in range(0, 4):
         dia = (agora + timedelta(days=k)).date()
         ocup = horarios_ocupados(dia.isoformat())
-        auto = len([x for x in ler(os.path.join(EXTRA, f"{dia}.json"), [])])
-        if auto + len(ler(os.path.join(REPO, "fila", f"{dia}.json"), [])) >= 12 and not prioridade:
+        do_dia = ler(os.path.join(EXTRA, f"{dia}.json"), []) + ler(os.path.join(REPO, "fila", f"{dia}.json"), [])
+        if len(do_dia) >= MAX_DIA and not prioridade:
+            continue
+        if reel and len([x for x in do_dia if x.get("tipo") in ("reel", "carrossel", "feed")]) >= MAX_REELS_DIA:
             continue
         base = datetime.combine(dia, datetime.min.time(), BRT)
         for hm in (GRADE_REEL if reel else []) + GRADE:
             h_, m_ = map(int, hm.split(":"))
             t = base.replace(hour=h_, minute=m_)
-            if t >= agora + timedelta(minutes=12) and all(abs((t - o).total_seconds()) >= 40 * 60 for o in ocup):
+            if t >= agora + timedelta(minutes=12) and all(abs((t - o).total_seconds()) >= INTERVALO_MIN * 60 for o in ocup):
                 return t
         ini = base.replace(hour=8)
         fim = ini.replace(hour=22)
         t = max(ini, agora + timedelta(minutes=12))
         t = t.replace(minute=(t.minute // 5) * 5, second=0, microsecond=0)
         while t <= fim:
-            if all(abs((t - o).total_seconds()) >= 40 * 60 for o in ocup):
+            if all(abs((t - o).total_seconds()) >= INTERVALO_MIN * 60 for o in ocup):
                 return t
             t += timedelta(minutes=5)
     return None
