@@ -1,4 +1,5 @@
-# Publicador da Dematé Store na VPS (Hostinger). Os tokens entram pelas variáveis do projeto no painel/API, nunca aqui.
+# Dematé Store na VPS (Hostinger). Tokens e segredos entram pelas variáveis do projeto, nunca aqui.
+# publicador: posta a fila (repositório + material do dia) | material: edita o que a Joseane envia pelo app | midia: serve os arquivos editados
 services:
   publicador:
     image: python:3.12-alpine
@@ -22,3 +23,37 @@ services:
           python3 publicar.py
           sleep 60
         done
+  material:
+    image: python:3.12-slim
+    restart: unless-stopped
+    environment:
+      - ALICE_SECRET=${ALICE_SECRET}
+      - TZ=America/Sao_Paulo
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ./data:/data
+    command:
+      - sh
+      - -c
+      - |
+        apt-get update -qq && apt-get install -y -qq --no-install-recommends ffmpeg tzdata >/dev/null
+        pip install -q pillow numpy
+        sleep 30
+        while true; do
+          [ -f /data/repo/material.py ] && (cd /data/repo && timeout 3000 python3 material.py)
+          sleep 90
+        done
+  midia:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    volumes:
+      - ./data/midia:/srv:ro
+    command: ["caddy", "file-server", "--root", "/srv", "--listen", ":80"]
+    networks:
+      default: {}
+      evolution:
+        aliases: [demate-midia]
+networks:
+  evolution:
+    external: true
+    name: evolution_default

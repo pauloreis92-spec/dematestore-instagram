@@ -1,0 +1,468 @@
+"""Material do dia da Dematé Store (roda na VPS, ao lado do publicador).
+1. Busca no app da Joseane os arquivos que ela enviou (fotos, vídeos, catálogos de fornecedor) e guarda o ORIGINAL aqui.
+2. Confere qualidade (resolução, nitidez, luz). Material fraco não vai ao ar: a Joseane recebe um aviso para regravar.
+3. A IA (no app) identifica a peça pelo catálogo e ouve a fala do vídeo; o preço vem sempre do site.
+4. Edita: story 1080x1920 com texto legível e marca; vídeo com a fala dela (ou trilha se não falar); reel quando ela fala da peça.
+5. Agenda no meio da fila programada (mín. 40 min entre posts, 8h-22h, até 12 automáticos/dia) em /data/extra/AAAA-MM-DD.json,
+   que o publicador lê. Os arquivos editados ficam em /data/midia e são servidos em https://srv2109037.hstgr.cloud/dm/.
+6. Limpa: peça vendida -> apaga o material dela; teto de 20 GB com avisos em 80/95/100%."""
+import base64, io, json, os, random, shutil, subprocess, sys, time, urllib.request
+from datetime import datetime, timedelta, timezone
+
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps, ImageStat
+
+ALICE = "https://alice-dematestore.netlify.app/api/vps/"
+SEG = os.environ.get("ALICE_SECRET", "")
+DATA = os.environ.get("DATA_DIR", "/data")
+REPO = os.path.join(DATA, "repo")
+ORIG = os.path.join(DATA, "material")
+MIDIA = os.path.join(DATA, "midia")
+EXTRA = os.path.join(DATA, "extra")
+URL_MIDIA = "https://srv2109037.hstgr.cloud/dm/"
+FONTES = os.path.join(REPO, "modelo", "fonts")
+TETO = 20e9
+BRT = timezone(timedelta(hours=-3))
+W, H = 1080, 1920
+
+for d in (ORIG, MIDIA, EXTRA):
+    os.makedirs(d, exist_ok=True)
+
+
+def log(*a):
+    print(datetime.now(BRT).strftime("%d/%m %H:%M"), "[material]", *a, flush=True)
+
+
+def ler(caminho, padrao):
+    try:
+        return json.load(open(caminho, encoding="utf-8"))
+    except Exception:
+        return padrao
+
+
+def gravar(caminho, obj):
+    tmp = caminho + ".tmp"
+    json.dump(obj, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    os.replace(tmp, caminho)
+
+
+def api(rota, corpo=None, binario=None, cru=False, timeout=120):
+    dados, cab = None, {"x-alice-secret": SEG}
+    if binario is not None:
+        dados, cab["Content-Type"] = binario, "application/octet-stream"
+    elif corpo is not None:
+        dados, cab["Content-Type"] = json.dumps(corpo).encode(), "application/json"
+    req = urllib.request.Request(ALICE + rota, data=dados, headers=cab, method="POST" if dados is not None else "GET")
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        b = r.read()
+    return b if cru else json.loads(b)
+
+
+def run(cmd):
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr[-600:])
+    return r.stdout
+
+
+# ---------------- fontes / desenho ----------------
+def serif(sz, w="Medium"):
+    # Playfair: serifa elegante e legível, com acentos corretos (a Cormorant deixava o circunflexo estranho)
+    return ImageFont.truetype(os.path.join(FONTES, "PlayfairDisplay-%s.ttf" % ("600" if w == "SemiBold" else "500")), sz)
+
+
+def inter(sz, w="Regular"):
+    return ImageFont.truetype(os.path.join(FONTES, f"Inter-{w}.otf"), sz)
+
+
+def brl(v):
+    v = float(v)
+    return "R$ " + (f"{v:,.0f}" if v == int(v) else f"{v:,.2f}").replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def espacado(d, cx, y, txt, font, fill, gap=6):
+    larg = sum(d.textlength(c, font=font) for c in txt) + gap * (len(txt) - 1)
+    x = cx - larg / 2
+    for c in txt:
+        d.text((x, y), c, font=font, fill=fill)
+        x += d.textlength(c, font=font) + gap
+
+
+def camada_texto(spec, so_marca=False):
+    """PNG transparente 1080x1920: degradê no rodapé + textos legíveis (pesos médios, sombra suave)."""
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    linhas = []
+    pecas = spec.get("pecas") or []
+    if not so_marca:
+        if spec.get("selo"):
+            linhas.append(("selo", spec["selo"].upper()[:28]))
+        titulo = spec.get("titulo") or (pecas[0]["nome"] if pecas else "")
+        if titulo:
+            linhas.append(("titulo", titulo[:34]))
+        if pecas:
+            p = pecas[0]
+            linhas.append(("preco", (f"de {brl(p['preco'])} por {brl(p['promo'])}" if p.get("promo") else brl(p["preco"]))
+                           + (f"  ·  {' '.join(p.get('tamanhos') or [])}" if p.get("tamanhos") else "")))
+        elif spec.get("linha"):
+            linhas.append(("linha", spec["linha"][:48]))
+        if spec.get("chamada"):
+            linhas.append(("chamada", spec["chamada"][:40]))
+    altura = {"selo": 58, "titulo": 120, "preco": 70, "linha": 60, "chamada": 62}
+    total = sum(altura[k] for k, _ in linhas) + 70
+    topo = H - total - 150
+    # degradê só na faixa do texto (não escurece a peça)
+    g = Image.new("L", (1, H))
+    for y in range(H):
+        t = max(0, (y - (topo - 320)) / (H - (topo - 320)))
+        g.putpixel((0, y), int(215 * (t ** 1.1)))
+    sombra = Image.new("RGBA", (W, H), (10, 8, 8, 255))
+    sombra.putalpha(g.resize((W, H)))
+    img = Image.alpha_composite(img, sombra)
+    txt = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(txt)
+    y = topo
+    for k, t in linhas:
+        if k == "selo":
+            espacado(d, W / 2, y, t, inter(26, "SemiBold"), (255, 255, 255, 255), gap=7)
+        elif k == "titulo":
+            d.text((W / 2, y), t, font=serif(74 if len(t) <= 22 else 60, "Medium"), fill=(255, 255, 255, 255), anchor="ma")
+        elif k == "preco":
+            d.text((W / 2, y), t, font=inter(44, "Medium"), fill=(255, 255, 255, 255), anchor="ma")
+        elif k == "linha":
+            d.text((W / 2, y), t, font=inter(36, "Regular"), fill=(245, 245, 245, 255), anchor="ma")
+        elif k == "chamada":
+            d.text((W / 2, y + 6), t, font=inter(34, "Medium"), fill=(255, 255, 255, 255), anchor="ma")
+        y += altura[k]
+    d.line((W / 2 - 44, y + 22, W / 2 + 44, y + 22), fill=(255, 255, 255, 230), width=2)
+    espacado(d, W / 2, y + 40, "DEMATÉ STORE", serif(34, "SemiBold"), (255, 255, 255, 255), gap=9)
+    som = txt.filter(ImageFilter.GaussianBlur(3))
+    som2 = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    som2.putalpha(som.getchannel("A").point(lambda a: int(a * 0.55)))
+    img = Image.alpha_composite(img, som2)
+    return Image.alpha_composite(img, txt)
+
+
+def foto_cheia(caminho):
+    im = ImageOps.exif_transpose(Image.open(caminho)).convert("RGB")
+    r_im, r_tela = im.width / im.height, W / H
+    if abs(r_im - r_tela) / r_tela < 0.12:
+        return ImageOps.fit(im, (W, H), Image.LANCZOS, centering=(0.5, 0.42))
+    esc = max(W / im.width, H / im.height)
+    bg = im.resize((round(im.width * esc), round(im.height * esc))).crop((0, 0, W, H)).filter(ImageFilter.GaussianBlur(45))
+    esc = min(W / im.width, H / im.height)
+    fg = im.resize((round(im.width * esc), round(im.height * esc)), Image.LANCZOS)
+    bg.paste(fg, ((W - fg.width) // 2, (H - fg.height) // 2))
+    return bg
+
+
+# ---------------- qualidade ----------------
+def nitidez_luz(im):
+    import numpy as np
+    g = np.asarray(im.convert("L").resize((540, round(540 * im.height / im.width))), dtype=np.float32)
+    lap = g[1:-1, 1:-1] * -4 + g[:-2, 1:-1] + g[2:, 1:-1] + g[1:-1, :-2] + g[1:-1, 2:]
+    return float(lap.var()), float(g.mean())
+
+
+def qualidade_foto(caminho):
+    im = ImageOps.exif_transpose(Image.open(caminho))
+    if min(im.size) < 700:
+        return False, f"resolução baixa ({im.width}x{im.height})"
+    nit, luz = nitidez_luz(im)
+    if nit < 25:
+        return False, "foto desfocada/tremida"
+    if luz < 45:
+        return False, "foto muito escura"
+    return True, ""
+
+
+def sondar(video):
+    j = json.loads(run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height:stream_tags=rotate:format=duration", "-of", "json", video]))
+    v = next((s for s in j["streams"] if s["codec_type"] == "video"), {})
+    w, h = v.get("width", 0), v.get("height", 0)
+    if str((v.get("tags") or {}).get("rotate", "0")) in ("90", "270"):
+        w, h = h, w
+    return float(j["format"].get("duration", 0)), w, h, any(s["codec_type"] == "audio" for s in j["streams"])
+
+
+def quadros(video, dur, n=4):
+    out = []
+    for i in range(n):
+        t = dur * (i + 1) / (n + 1)
+        b = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.2f}", "-i", video, "-frames:v", "1", "-vf", "scale=720:-2", "-f", "image2", "-c:v", "mjpeg", "-"], capture_output=True).stdout
+        if b:
+            out.append(Image.open(io.BytesIO(b)).convert("RGB"))
+    return out
+
+
+def b64(im, lado=768):
+    im = im.copy()
+    im.thumbnail((lado, lado))
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=82)
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+# ---------------- edição ----------------
+def editar_foto(orig, spec, saida):
+    base = foto_cheia(orig).convert("RGBA")
+    Image.alpha_composite(base, camada_texto(spec)).convert("RGB").save(saida, quality=94)
+
+
+def trilha():
+    pasta = os.path.join(REPO, "trilhas")
+    op = [f for f in os.listdir(pasta) if f.endswith(".mp3")]
+    return os.path.join(pasta, random.choice(op))
+
+
+def editar_video(orig, spec, saida, dur, com_fala, maximo=45):
+    dur_out = min(dur, maximo)
+    ov = saida + ".ov.png"
+    marca = saida + ".marca.png"
+    camada_texto(spec).save(ov)
+    camada_texto({}, so_marca=True).save(marca)
+    fade_txt = max(4.0, min(7.0, dur_out * 0.45))
+    vf = (f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,fps=30,"
+          f"eq=brightness=0.03:contrast=1.04:saturation=1.05,unsharp=5:5:0.5[v0];"
+          f"[1:v]format=rgba,fade=t=out:st={fade_txt:.1f}:d=0.8:alpha=1[t];"
+          f"[2:v]format=rgba,fade=t=in:st={fade_txt + 0.6:.1f}:d=0.8:alpha=1[m];"
+          f"[v0][t]overlay=0:0[v1];[v1][m]overlay=0:0[v]")
+    cmd = ["ffmpeg", "-y", "-v", "error", "-t", f"{dur_out:.2f}", "-i", orig, "-loop", "1", "-t", f"{dur_out:.2f}", "-i", ov,
+           "-loop", "1", "-t", f"{dur_out:.2f}", "-i", marca]
+    if com_fala:
+        cmd += ["-filter_complex", vf + ";[0:a]loudnorm=I=-16:TP=-1.5,afade=t=out:st=" + f"{max(0, dur_out - 0.8):.2f}:d=0.8[a]",
+                "-map", "[v]", "-map", "[a]"]
+    else:
+        cmd += ["-stream_loop", "-1", "-i", trilha(), "-filter_complex",
+                vf + f";[3:a]volume=0.55,afade=t=in:d=0.6,afade=t=out:st={max(0, dur_out - 1.2):.2f}:d=1.2[a]", "-map", "[v]", "-map", "[a]"]
+    cmd += ["-t", f"{dur_out:.2f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", "30",
+            "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", saida]
+    run(cmd)
+    for f in (ov, marca):
+        os.remove(f)
+
+
+def capa_de(video, saida, spec):
+    b = subprocess.run(["ffmpeg", "-v", "error", "-ss", "1.0", "-i", video, "-frames:v", "1", "-f", "image2", "-c:v", "png", "-"], capture_output=True).stdout
+    im = Image.open(io.BytesIO(b)).convert("RGBA")
+    Image.alpha_composite(im, camada_texto(spec)).convert("RGB").save(saida, quality=92)
+
+
+# ---------------- agenda ----------------
+def horarios_ocupados(dia):
+    out = []
+    for arq in (os.path.join(REPO, "fila", f"{dia}.json"), os.path.join(EXTRA, f"{dia}.json")):
+        for it in ler(arq, []):
+            out.append(datetime.fromisoformat(it["quando"]))
+    return sorted(out)
+
+
+def proximo_horario(prioridade=False):
+    agora = datetime.now(BRT)
+    for k in range(0, 4):
+        dia = (agora + timedelta(days=k)).date()
+        ocup = horarios_ocupados(dia.isoformat())
+        auto = len([x for x in ler(os.path.join(EXTRA, f"{dia}.json"), [])])
+        if auto + len(ler(os.path.join(REPO, "fila", f"{dia}.json"), [])) >= 12 and not prioridade:
+            continue
+        ini = datetime.combine(dia, datetime.min.time(), BRT).replace(hour=8)
+        fim = ini.replace(hour=22)
+        t = max(ini, agora + timedelta(minutes=12))
+        t = t.replace(minute=(t.minute // 5) * 5, second=0, microsecond=0)
+        while t <= fim:
+            if all(abs((t - o).total_seconds()) >= 40 * 60 for o in ocup):
+                return t
+            t += timedelta(minutes=5)
+    return None
+
+
+def agendar(item, prioridade=False):
+    t = proximo_horario(prioridade)
+    if not t:
+        return None
+    item["quando"] = t.isoformat(timespec="minutes")
+    arq = os.path.join(EXTRA, f"{t.date().isoformat()}.json")
+    lista = ler(arq, [])
+    lista.append(item)
+    lista.sort(key=lambda x: x["quando"])
+    gravar(arq, lista)
+    return t
+
+
+# ---------------- processamento ----------------
+def baixar(info):
+    ext = os.path.splitext(info.get("nome", ""))[1].lower() or (".mp4" if "video" in info.get("tipo", "") else ".jpg")
+    destino = os.path.join(ORIG, info["id"] + ext)
+    if os.path.exists(destino) and os.path.getsize(destino) >= info.get("tamanho", 0) * 0.98:
+        return destino
+    with open(destino + ".part", "wb") as f:
+        for n in range(info["partes"]):
+            f.write(api(f"parte?id={info['id']}&n={n}", cru=True, timeout=180))
+    os.replace(destino + ".part", destino)
+    return destino
+
+
+def processar(info, reg):
+    orig = reg[info["id"]]["orig"]
+    video = "video" in info.get("tipo", "") or orig.endswith((".mp4", ".mov", ".m4v", ".webm"))
+    r = reg[info["id"]]
+    r.update({"tipo": "video" if video else "foto", "nota": info.get("nota", "")})
+    if video:
+        dur, w, h, tem_audio = sondar(orig)
+        if min(w, h) < 700:
+            return recusar(info, r, reg, f"vídeo em resolução baixa ({w}x{h}); grave na câmera normal em 1080p ou 4K")
+        if dur < 3:
+            return recusar(info, r, reg, "vídeo curto demais")
+        qs = quadros(orig, dur)
+        nit = sorted(nitidez_luz(q) for q in qs)
+        if nit and nit[len(nit) // 2][1] < 40:
+            return recusar(info, r, reg, "vídeo muito escuro; grave perto da janela ou com a luz acesa")
+        fala = ""
+        if tem_audio:
+            mp3 = orig + ".mp3"
+            run(["ffmpeg", "-y", "-v", "error", "-i", orig, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", "-t", "300", mp3])
+            try:
+                fala = api("transcrever", binario=open(mp3, "rb").read()).get("texto", "").strip()
+            finally:
+                os.remove(mp3)
+        a = api("analisar", {"tipo": "video", "imagens": [b64(q) for q in qs], "fala": fala, "nota": info.get("nota", "")}, timeout=180)
+    else:
+        ok, motivo = qualidade_foto(orig)
+        if not ok:
+            return recusar(info, r, reg, motivo)
+        a = api("analisar", {"tipo": "foto", "imagens": [b64(ImageOps.exif_transpose(Image.open(orig)).convert("RGB"), 1024)], "nota": info.get("nota", "")}, timeout=180)
+    r["analise"] = a
+    if not a.get("ok", True):
+        return recusar(info, r, reg, a.get("motivo") or "a IA não aprovou a qualidade")
+    if a.get("fornecedor"):
+        a["chamada"] = a.get("chamada") or "Chama no direct"
+    spec = {k: a.get(k) for k in ("selo", "titulo", "linha", "chamada")}
+    spec["pecas"] = a.get("pecas") or []
+    produtos = [{"id": p["id"], "preco": p["preco"], "promo": p.get("promo")} for p in spec["pecas"]]
+    nome = info["id"]
+    agendados = []
+    if video:
+        dur = sondar(orig)[0]
+        com_fala = len(fala.split()) >= 6
+        if a.get("formato") == "reel" and com_fala and dur >= 8:
+            out = os.path.join(MIDIA, nome + "_reel.mp4")
+            editar_video(orig, spec, out, dur, True, maximo=90)
+            capa = os.path.join(MIDIA, nome + "_capa.jpg")
+            capa_de(out, capa, spec)
+            t = agendar({"tipo": "reel", "video": URL_MIDIA + os.path.basename(out), "capa": URL_MIDIA + os.path.basename(capa),
+                         "legenda": a.get("legenda", ""), "produtos": produtos, "origem": info["id"]})
+            agendados.append(("reel", t))
+        out = os.path.join(MIDIA, nome + "_story.mp4")
+        editar_video(orig, spec, out, dur, com_fala, maximo=45)
+        t = agendar({"tipo": "story", "video": URL_MIDIA + os.path.basename(out), "produtos": produtos, "origem": info["id"]})
+        agendados.append(("story", t))
+    else:
+        out = os.path.join(MIDIA, nome + "_story.jpg")
+        editar_foto(orig, spec, out)
+        t = agendar({"tipo": "story", "imagem": URL_MIDIA + os.path.basename(out), "produtos": produtos, "origem": info["id"]})
+        agendados.append(("story", t))
+    r["agendados"] = [(k, t.isoformat() if t else None) for k, t in agendados]
+    r["pecas"] = [p["id"] for p in spec["pecas"]]
+    r["pendente"] = False
+    quando = ", ".join(f"{k} {t:%d/%m %H:%M}" for k, t in agendados if t) or "sem horário livre nos próximos dias"
+    api("marcar", {"id": info["id"], "status": "agendado", "resultado": f"{spec.get('titulo') or 'Post'}: {quando}"})
+    log("OK", info["id"], quando)
+
+
+def recusar(info, r, reg, motivo):
+    r["recusado"] = motivo
+    r["pendente"] = False
+    api("marcar", {"id": info["id"], "status": "recusado", "motivo": motivo})
+    api("avisar", {"texto": f"Alice aqui. Não postei um material que você mandou ({info.get('nome', 'arquivo')}): {motivo}. Se puder, grava de novo que eu edito e posto."})
+    log("RECUSADO", info["id"], motivo)
+
+
+# ---------------- limpeza e teto de 20 GB ----------------
+def uso_bytes():
+    total = 0
+    for pasta in (ORIG, MIDIA):
+        for f in os.listdir(pasta):
+            try:
+                total += os.path.getsize(os.path.join(pasta, f))
+            except OSError:
+                pass
+    return total
+
+
+def limpar(reg, estado_avisos):
+    ids = sorted({pid for r in reg.values() for pid in r.get("pecas", [])})
+    if ids:
+        try:
+            st = {x["id"]: x for x in api("status-pecas?ids=" + ",".join(ids[:150]))}
+            for mid, r in list(reg.items()):
+                ps = r.get("pecas") or []
+                if ps and all(st.get(p, {}).get("status") not in ("disponivel",) for p in ps):
+                    apagar_material(mid, r)
+                    r["apagado"] = "peça vendida"
+        except Exception as e:
+            log("aviso limpeza:", e)
+    uso = uso_bytes()
+    if uso > TETO:
+        for mid, r in sorted(reg.items(), key=lambda kv: kv[1].get("em", 0)):
+            if uso <= TETO * 0.9:
+                break
+            if r.get("apagado"):
+                continue
+            uso -= apagar_material(mid, r)
+            r["apagado"] = "teto de 20 GB"
+    pct = uso / TETO * 100
+    for nivel in (80, 95, 100):
+        if pct >= nivel and estado_avisos.get(str(nivel)) != datetime.now(BRT).date().isoformat():
+            api("avisar", {"texto": f"Alice aqui. O espaço do seu material está em {pct:.0f}% dos 20 GB. Já apaguei o que era de peça vendida; se precisar, apago também os mais antigos que já foram postados."})
+            estado_avisos[str(nivel)] = datetime.now(BRT).date().isoformat()
+            break
+
+
+def apagar_material(mid, r):
+    liberado = 0
+    for f in [r.get("orig")] + [os.path.join(MIDIA, x) for x in os.listdir(MIDIA) if x.startswith(mid)]:
+        if f and os.path.exists(f):
+            liberado += os.path.getsize(f)
+            os.remove(f)
+    return liberado
+
+
+def main():
+    reg = ler(os.path.join(DATA, "material.json"), {})
+    avisos = ler(os.path.join(DATA, "material_avisos.json"), {})
+    try:
+        pend = api("pendentes")
+    except Exception as e:
+        log("sem conexão com o app:", e)
+        return
+    # 1) traz os originais para cá e libera o espaço no app
+    for info in pend:
+        try:
+            orig = baixar(info)
+            reg[info["id"]] = {"orig": orig, "info": info, "em": time.time(), "pendente": True, "erros": 0}
+            gravar(os.path.join(DATA, "material.json"), reg)
+            api("marcar", {"id": info["id"], "status": "na_vps", "apagarPartes": True})
+        except Exception as e:
+            log("ERRO baixando", info.get("id"), e)
+    # 2) edita e agenda (na ordem em que ela mandou)
+    for mid, r in sorted(reg.items(), key=lambda kv: kv[1].get("em", 0)):
+        if not r.get("pendente") or r.get("erros", 0) >= 3:
+            continue
+        try:
+            processar(r["info"], reg)
+        except Exception as e:
+            log("ERRO", mid, e)
+            r["erros"] = r.get("erros", 0) + 1
+            if r["erros"] >= 3:
+                r["pendente"] = False
+                try:
+                    api("marcar", {"id": mid, "status": "erro", "motivo": str(e)[:200]})
+                except Exception:
+                    pass
+        gravar(os.path.join(DATA, "material.json"), reg)
+    if datetime.now(BRT).minute < 5:
+        limpar(reg, avisos)
+        gravar(os.path.join(DATA, "material.json"), reg)
+        gravar(os.path.join(DATA, "material_avisos.json"), avisos)
+
+
+if __name__ == "__main__":
+    main()

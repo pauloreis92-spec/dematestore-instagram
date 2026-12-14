@@ -102,31 +102,36 @@ def ig_esperar(cont, tok, video=False):
     raise RuntimeError("Instagram demorou demais para processar")
 
 
+def u(caminho):
+    """Arquivo do repositório (caminho relativo) ou do material do dia (URL completa servida pela VPS)."""
+    return caminho if caminho.startswith("http") else RAW + caminho
+
+
 def ig_publicar(item, tok, imagens):
     uid = IG_ID
     t = item["tipo"]
     if t == "carrossel":
         filhos = []
         for im in imagens:
-            c = ig("POST", f"{uid}/media", tok, image_url=RAW + im, is_carousel_item="true")["id"]
+            c = ig("POST", f"{uid}/media", tok, image_url=u(im), is_carousel_item="true")["id"]
             ig_esperar(c, tok)
             filhos.append(c)
         cont = ig("POST", f"{uid}/media", tok, media_type="CAROUSEL", children=",".join(filhos), caption=item.get("legenda", ""))["id"]
         video = False
     elif t == "reel":
-        p = {"media_type": "REELS", "video_url": RAW + item["video"], "caption": item.get("legenda", ""), "share_to_feed": "true"}
+        p = {"media_type": "REELS", "video_url": u(item["video"]), "caption": item.get("legenda", ""), "share_to_feed": "true"}
         if item.get("capa"):
-            p["cover_url"] = RAW + item["capa"]
+            p["cover_url"] = u(item["capa"])
         cont, video = ig("POST", f"{uid}/media", tok, **p)["id"], True
     elif t == "story":
         p = {"media_type": "STORIES"}
         if item.get("video"):
-            p["video_url"] = RAW + item["video"]
+            p["video_url"] = u(item["video"])
         else:
-            p["image_url"] = RAW + item["imagem"]
+            p["image_url"] = u(item["imagem"])
         cont, video = ig("POST", f"{uid}/media", tok, **p)["id"], bool(item.get("video"))
     else:
-        cont, video = ig("POST", f"{uid}/media", tok, image_url=RAW + item["imagem"], caption=item.get("legenda", ""))["id"], False
+        cont, video = ig("POST", f"{uid}/media", tok, image_url=u(item["imagem"]), caption=item.get("legenda", ""))["id"], False
     ig_esperar(cont, tok, video)
     return ig("POST", f"{uid}/media_publish", tok, creation_id=cont)["id"]
 
@@ -140,7 +145,7 @@ def fb(method, path, tok, **p):
 def fb_publicar(item, tok, imagens):
     t = item["tipo"]
     if t == "carrossel":
-        ids = [fb("POST", f"{PAGE_ID}/photos", tok, url=RAW + im, published="false")["id"] for im in imagens]
+        ids = [fb("POST", f"{PAGE_ID}/photos", tok, url=u(im), published="false")["id"] for im in imagens]
         p = {"message": item.get("legenda", "")}
         for i, x in enumerate(ids):
             p[f"attached_media[{i}]"] = json.dumps({"media_fbid": x})
@@ -149,14 +154,14 @@ def fb_publicar(item, tok, imagens):
         st = fb("POST", f"{PAGE_ID}/video_reels", tok, upload_phase="start")
         vid = st["video_id"]
         http("POST", st.get("upload_url", f"https://rupload.facebook.com/video-upload/v23.0/{vid}"), None,
-             {"Authorization": f"OAuth {tok}", "file_url": RAW + item["video"]})
+             {"Authorization": f"OAuth {tok}", "file_url": u(item["video"])})
         fb("POST", f"{PAGE_ID}/video_reels", tok, upload_phase="finish", video_id=vid, video_state="PUBLISHED",
            description=item.get("legenda", ""))
         return vid
     if t == "story":
-        foto = fb("POST", f"{PAGE_ID}/photos", tok, url=RAW + item["imagem"], published="false")["id"]
+        foto = fb("POST", f"{PAGE_ID}/photos", tok, url=u(item["imagem"]), published="false")["id"]
         return fb("POST", f"{PAGE_ID}/photo_stories", tok, photo_id=foto).get("post_id", foto)
-    return fb("POST", f"{PAGE_ID}/photos", tok, url=RAW + item["imagem"], message=item.get("legenda", ""))["id"]
+    return fb("POST", f"{PAGE_ID}/photos", tok, url=u(item["imagem"]), message=item.get("legenda", ""))["id"]
 
 
 # ---------- token do Instagram: renova sozinho (vale 60 dias) ----------
@@ -172,6 +177,13 @@ def renovar_ig(tk):
         log("token do Instagram renovado")
     except Exception as e:
         log("AVISO renovação do token IG:", e)
+
+
+def ler_lista(caminho):
+    try:
+        return json.load(open(caminho, encoding="utf-8"))
+    except Exception:
+        return []
 
 
 def validar():
@@ -194,11 +206,15 @@ def main():
     tk = tokens()
     estado = ler("estado.json", {})
     agora = datetime.fromisoformat(os.environ["AGORA"]) if os.environ.get("AGORA") else datetime.now(BRT)
-    for arq in sorted(os.listdir("fila")):
+    arquivos = [("fila", a, "") for a in os.listdir("fila")]
+    extra = os.path.join(DATA, "extra")  # material do dia (editado pela VPS a partir do que a Joseane envia)
+    if os.path.isdir(extra):
+        arquivos += [(extra, a, "extra-") for a in os.listdir(extra)]
+    for pasta, arq, pref in sorted(arquivos, key=lambda x: x[1]):
         if not arq.endswith(".json"):
             continue
-        for n, item in enumerate(json.load(open(os.path.join("fila", arq), encoding="utf-8"))):
-            chave = f"{arq[:-5]}#{n}#{item['quando']}"
+        for n, item in enumerate(ler_lista(os.path.join(pasta, arq))):
+            chave = f"{pref}{arq[:-5]}#{item.get('origem', n)}#{item['quando']}"
             e = estado.get(chave, {})
             quando = datetime.fromisoformat(item["quando"])
             if quando > agora:
