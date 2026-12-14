@@ -216,16 +216,47 @@ def foto_cheia(caminho, faixa=0):
     im = ImageOps.exif_transpose(Image.open(caminho)).convert("RGB")
     r_im, r_tela = im.width / im.height, W / H
     if faixa:
-        esc = max(W / im.width, H / im.height)
-        bg = im.resize((round(im.width * esc), round(im.height * esc))).crop((0, 0, W, H)).filter(ImageFilter.GaussianBlur(45))
-        alt = H - faixa - 70
-        esc = min(W / im.width, alt / im.height)
-        fg = im.resize((round(im.width * esc), round(im.height * esc)), Image.LANCZOS)
-        # sombra suave sob a foto, para ela "flutuar" com acabamento
-        sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        ImageDraw.Draw(sh).rectangle(((W - fg.width) // 2 + 6, 48 + 14, (W + fg.width) // 2 + 6, 48 + fg.height + 14), fill=(0, 0, 0, 120))
-        bg = Image.alpha_composite(bg.convert("RGBA"), sh.filter(ImageFilter.GaussianBlur(22))).convert("RGB")
-        bg.paste(fg, ((W - fg.width) // 2, 48))
+        alt = H - faixa
+        alvo_r = W / alt
+        # recorta em volta da pessoa (sem teto/chão sobrando) e completa com o fundo da própria foto
+        # até a proporção da área: a foto ocupa a largura toda, maior e mais nítida, sem bordas desfocadas
+        iw, ih = im.size
+        x0, y0, x1, y1 = 0, 0, iw, ih
+        m = mascara_pessoa(im)
+        if m is not None:
+            import numpy as np
+            a = np.asarray(m.convert("L")) > 110
+            ys, xs = np.where(a.any(axis=1))[0], np.where(a.any(axis=0))[0]
+            if len(ys) and len(xs):
+                y0 = max(0, ys[0] - int(0.05 * ih))
+                y1 = min(ih, ys[-1] + int(0.025 * ih))
+                x0 = max(0, xs[0] - int(0.06 * iw))
+                x1 = min(iw, xs[-1] + int(0.06 * iw))
+        cw, ch = x1 - x0, y1 - y0
+        if cw / ch < alvo_r:      # estreito: abre para os lados com o fundo
+            falta = ch * alvo_r - cw
+            x0 = max(0, x0 - falta / 2)
+            x1 = min(iw, x0 + ch * alvo_r)
+            x0 = max(0, x1 - ch * alvo_r)
+        else:                     # largo: abre para cima/baixo
+            falta = cw / alvo_r - ch
+            y0 = max(0, y0 - falta * 0.6)
+            y1 = min(ih, y0 + cw / alvo_r)
+            y0 = max(0, y1 - cw / alvo_r)
+        fgc = im.crop((int(x0), int(y0), int(x1), int(y1)))
+        esc = min(W / fgc.width, alt / fgc.height)
+        fg = fgc.resize((round(fgc.width * esc), round(fgc.height * esc)), Image.LANCZOS)
+        esc_bg = max(W / iw, H / ih)
+        bg = im.resize((round(iw * esc_bg), round(ih * esc_bg))).crop((0, 0, W, H)).filter(ImageFilter.GaussianBlur(45))
+        bg.paste(fg, ((W - fg.width) // 2, 0))
+        # passagem suave da foto para a faixa do texto
+        g = Image.new("L", (1, H), 0)
+        for yy in range(max(0, fg.height - 140), fg.height):
+            g.putpixel((0, yy), int(255 * (yy - (fg.height - 140)) / 140))
+        for yy in range(fg.height, H):
+            g.putpixel((0, yy), 255)
+        faixa_bg = bg.filter(ImageFilter.GaussianBlur(10))
+        bg = Image.composite(faixa_bg, bg, g.resize((W, H)))
         return bg
     if abs(r_im - r_tela) / r_tela < 0.12:
         return ImageOps.fit(im, (W, H), Image.LANCZOS, centering=(0.5, 0.42))
@@ -287,7 +318,7 @@ def b64(im, lado=768):
 # ---------------- edição ----------------
 def editar_foto(orig, spec, saida, posicao="base", estilo="noite"):
     if posicao == "faixa":
-        base = foto_cheia(orig, faixa=altura_texto(spec, estilo) + 110 + 40).convert("RGBA")
+        base = foto_cheia(orig, faixa=altura_texto(spec, estilo) + 150).convert("RGBA")
     else:
         base = foto_cheia(orig).convert("RGBA")
     Image.alpha_composite(base, camada_texto(spec, posicao=posicao, estilo=estilo)).convert("RGB").save(saida, quality=95)
