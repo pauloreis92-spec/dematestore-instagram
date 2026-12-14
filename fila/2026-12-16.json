@@ -13,19 +13,6 @@
   ]
  },
  {
-  "quando": "2026-12-16T12:30:00-03:00",
-  "tipo": "story",
-  "video": "videos/2026-12-16/sv_saia_jeans.mp4",
-  "produtos": [
-   {
-    "id": "b5d29a6a-f6bc-4bca-8d33-48097cf10995",
-    "preco": 240.0,
-    "promo": null
-   }
-  ],
-  "facebook": true
- },
- {
   "quando": "2026-12-16T15:00:00-03:00",
   "tipo": "carrossel",
   "imagens": [
@@ -61,36 +48,6 @@
    }
   ],
   "legenda": "Quatro vestidos para Natal e Ano-Novo, cada um com uma energia.\n\nVestido longo branco com barra bordada: R$ 300 · tam. P\nVestido poá gola alta: R$ 250 · tam. P\nVestido de tule estampado, um ombro só: R$ 400 · tam. P\nVestido de couro P.U com faixa: R$ 420 · tam. P\n\nArrasta e conta nos comentários: qual é o seu para a ceia?\n\nEm Lages a entrega é grátis e você pode provar em casa com a malinha Dematé. Para todo SC, compra pelo site com frete grátis acima de R$ 199 e até 3x sem juros.\nusedemate.com.br · direct ou WhatsApp (49) 99941-2908\n\n#dematestore #modafeminina #lagessc #lages #serracatarinense #lookdodia",
-  "facebook": true
- },
- {
-  "quando": "2026-12-16T18:30:00-03:00",
-  "tipo": "reel",
-  "video": "videos/2026-12-16/alfaiataria_reel.mp4",
-  "capa": "videos/2026-12-16/alfaiataria_reel_capa.jpg",
-  "produtos": [
-   {
-    "id": "573aaa12-755a-49fd-9cdf-ea0a00ad4bb0",
-    "preco": 280.0,
-    "promo": null
-   },
-   {
-    "id": "17b2b1b7-0300-47fa-ab4e-394cce71eb84",
-    "preco": 270.0,
-    "promo": null
-   },
-   {
-    "id": "97fcca97-6d56-4fea-838a-05d6fd5e58ba",
-    "preco": 220.0,
-    "promo": null
-   },
-   {
-    "id": "691fdf03-33ea-4f7c-96ba-09a2fff5cc3c",
-    "preco": 180.0,
-    "promo": null
-   }
-  ],
-  "legenda": "Peças que vão do expediente à confraternização sem trocar de roupa.\n\nCalça Alfaiataria Reta: R$ 280 · tam. P M\nCamisa Oversized: R$ 270 · tam. GG\nBlusa Ampla: R$ 220 · tam. G\nBody Poliamida: R$ 180 · tam. M\n\nSalva para lembrar na hora de montar o look.\n\nEm Lages a entrega é grátis e você pode provar em casa com a malinha Dematé. Para todo SC, compra pelo site com frete grátis acima de R$ 199 e até 3x sem juros.\nusedemate.com.br · direct ou WhatsApp (49) 99941-2908\n\n#dematestore #modafeminina #lagessc #lages #serracatarinense #lookdodia",
   "facebook": true
  },
  {

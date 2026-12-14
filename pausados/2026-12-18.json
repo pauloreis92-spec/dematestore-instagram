@@ -1,0 +1,45 @@
+[
+ {
+  "quando": "2026-12-18T12:30:00-03:00",
+  "tipo": "story",
+  "video": "videos/2026-12-18/sv_body.mp4",
+  "produtos": [
+   {
+    "id": "691fdf03-33ea-4f7c-96ba-09a2fff5cc3c",
+    "preco": 180.0,
+    "promo": null
+   }
+  ],
+  "facebook": true
+ },
+ {
+  "quando": "2026-12-18T18:30:00-03:00",
+  "tipo": "reel",
+  "video": "videos/2026-12-18/branco.mp4",
+  "capa": "videos/2026-12-18/branco_capa.jpg",
+  "produtos": [
+   {
+    "id": "fbfa4a83-ed4a-42a7-afec-12687eef89e7",
+    "preco": 300.0,
+    "promo": null
+   },
+   {
+    "id": "09978ba1-22a0-4d19-9f2d-28bfa29505dc",
+    "preco": 240.0,
+    "promo": null
+   },
+   {
+    "id": "c83ff478-887e-4850-833b-bc0d624d7ceb",
+    "preco": 140.0,
+    "promo": null
+   },
+   {
+    "id": "97fcca97-6d56-4fea-838a-05d6fd5e58ba",
+    "preco": 220.0,
+    "promo": null
+   }
+  ],
+  "legenda": "Branco para a virada, do jeito Dematé.\n\nVestido Longo: R$ 300 · tam. P\nBlusa Assimétrica Muscle: R$ 240 · tam. P\nRegata Crepe: R$ 140 · tam. P\nBlusa Ampla: R$ 220 · tam. G\n\nJá escolheu o seu?\n\nEm Lages a entrega é grátis e você pode provar em casa com a malinha Dematé. Para todo SC, compra pelo site com frete grátis acima de R$ 199 e até 3x sem juros.\nusedemate.com.br · direct ou WhatsApp (49) 99941-2908\n\n#dematestore #modafeminina #lagessc #lages #serracatarinense #lookdodia",
+  "facebook": true
+ }
+]

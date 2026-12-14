@@ -13,19 +13,6 @@
   ]
  },
  {
-  "quando": "2026-12-17T12:30:00-03:00",
-  "tipo": "story",
-  "video": "videos/2026-12-17/sv_oversized.mp4",
-  "produtos": [
-   {
-    "id": "17b2b1b7-0300-47fa-ab4e-394cce71eb84",
-    "preco": 270.0,
-    "promo": null
-   }
-  ],
-  "facebook": true
- },
- {
   "quando": "2026-12-17T15:00:00-03:00",
   "tipo": "story",
   "imagem": "artes/2026-12-17/s2.jpg",
@@ -37,35 +24,5 @@
     "promo": null
    }
   ]
- },
- {
-  "quando": "2026-12-17T18:30:00-03:00",
-  "tipo": "reel",
-  "video": "videos/2026-12-17/saias.mp4",
-  "capa": "videos/2026-12-17/saias_capa.jpg",
-  "produtos": [
-   {
-    "id": "10064bfd-2237-4a03-b94b-6943fdb05f0d",
-    "preco": 240.0,
-    "promo": null
-   },
-   {
-    "id": "b5d29a6a-f6bc-4bca-8d33-48097cf10995",
-    "preco": 240.0,
-    "promo": null
-   },
-   {
-    "id": "4e81cbc8-01f8-490f-8b79-e192c1c42af3",
-    "preco": 200.0,
-    "promo": 120.0
-   },
-   {
-    "id": "9e29365c-30c4-4ae9-a89f-d348a1c10b96",
-    "preco": 120.0,
-    "promo": null
-   }
-  ],
-  "legenda": "Saia longa é leveza, conforto e elegância no calor.\n\nSaia Longa off-white: R$ 240 · tam. P\nSaia Longa Jeans: R$ 240 · tam. 38\nSaia Longa bege: de R$ 200 por R$ 120 · tam. P\nSaia Longa rosê: R$ 120 · tam. P\n\nQual combina mais com você?\n\nEm Lages a entrega é grátis e você pode provar em casa com a malinha Dematé. Para todo SC, compra pelo site com frete grátis acima de R$ 199 e até 3x sem juros.\nusedemate.com.br · direct ou WhatsApp (49) 99941-2908\n\n#dematestore #modafeminina #lagessc #lages #serracatarinense #lookdodia",
-  "facebook": true
  }
 ]

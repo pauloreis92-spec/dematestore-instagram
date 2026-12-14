@@ -1,0 +1,45 @@
+[
+ {
+  "quando": "2026-12-14T11:00:00-03:00",
+  "tipo": "story",
+  "video": "videos/2026-12-14/sv_jeans.mp4",
+  "produtos": [
+   {
+    "id": "445cc127-6b8b-469c-acd9-21cd82f21d8f",
+    "preco": 330.0,
+    "promo": null
+   }
+  ],
+  "facebook": true
+ },
+ {
+  "quando": "2026-12-14T18:30:00-03:00",
+  "tipo": "reel",
+  "video": "videos/2026-12-14/jeans.mp4",
+  "capa": "videos/2026-12-14/jeans_capa.jpg",
+  "produtos": [
+   {
+    "id": "dda4f483-d5a6-4e09-ae34-d91fadba6e5e",
+    "preco": 330.0,
+    "promo": null
+   },
+   {
+    "id": "445cc127-6b8b-469c-acd9-21cd82f21d8f",
+    "preco": 330.0,
+    "promo": null
+   },
+   {
+    "id": "23049ef6-bb45-4fed-8068-7b3eb588de28",
+    "preco": 330.0,
+    "promo": null
+   },
+   {
+    "id": "55ee3e62-34c0-41ad-a27f-b89e9e2b356d",
+    "preco": 330.0,
+    "promo": null
+   }
+  ],
+  "legenda": "Quatro modelagens de jeans para você achar a sua.\n\nCalça Jeans: R$ 330 · tam. 36 40\nCalça Jeans Acinzentada: R$ 330 · tam. 36 38\nCalça Jeans Sarja: R$ 330 · tam. 40\nCalça Jeans Rosê: R$ 330 · tam. 36 38\n\nQual é a sua: a 1, a 2, a 3 ou a 4? Comenta o número.\n\nEm Lages a entrega é grátis e você pode provar em casa com a malinha Dematé. Para todo SC, compra pelo site com frete grátis acima de R$ 199 e até 3x sem juros.\nusedemate.com.br · direct ou WhatsApp (49) 99941-2908\n\n#dematestore #modafeminina #lagessc #lages #serracatarinense #lookdodia",
+  "facebook": true
+ }
+]
