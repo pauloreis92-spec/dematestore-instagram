@@ -705,6 +705,17 @@ def desagendar(mid):
             gravar(arq, nova)
 
 
+def corrigir_texto(t):
+    """Garantia final de português correto nas artes (a IA já é instruída; isto pega o que escapar)."""
+    if not t:
+        return t
+    import re as _re
+    for a, b in ((r"\bpros\b", "para os"), (r"\bpras\b", "para as"), (r"\bpro\b", "para o"), (r"\bpra\b", "para"),
+                 (r"\bPro\b", "Para o"), (r"\bPra\b", "Para"), (r"\btá\b", "está"), (r"\bTá\b", "Está")):
+        t = _re.sub(a, b, t)
+    return t
+
+
 def processar(info, reg):
     if reg[info["id"]].get("agendados"):
         desagendar(info["id"])
@@ -755,7 +766,7 @@ def processar(info, reg):
         return
     if a.get("fornecedor"):
         a["chamada"] = a.get("chamada") or "Chama no direct"
-    spec = {k: a.get(k) for k in ("selo", "titulo", "linha", "chamada")}
+    spec = {k: corrigir_texto(a.get(k)) for k in ("selo", "titulo", "linha", "chamada")}
     spec["pecas"] = a.get("pecas") or []
     nov = a.get("novidade") or {}
     if nov.get("nome") and nov.get("preco_novidade"):
