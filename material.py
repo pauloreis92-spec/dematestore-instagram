@@ -227,7 +227,55 @@ def trilha():
     return os.path.join(pasta, random.choice(op))
 
 
-def editar_video(orig, spec, saida, dur, com_fala, maximo=45):
+# ---------------- legendas da fala (palavra por palavra, estilo premium) ----------------
+def _t(seg):
+    h, r = divmod(max(0.0, seg), 3600)
+    m, s_ = divmod(r, 60)
+    return f"{int(h)}:{int(m):02d}:{s_:05.2f}"
+
+
+def legenda_ass(palavras, saida, ate):
+    """Legenda elegante: grupos de até 4 palavras, a palavra falada acende em champanhe; fonte Inter, contorno suave."""
+    ps = [p for p in (palavras or []) if p.get("p", "").strip() and p.get("i", 0) < ate]
+    if not ps:
+        return None
+    grupos, atual = [], []
+    for p in ps:
+        if atual and (len(atual) >= 4 or p["i"] - atual[-1]["f"] > 0.7 or atual[-1]["p"].strip()[-1:] in ".!?"):
+            grupos.append(atual)
+            atual = []
+        atual.append(p)
+    if atual:
+        grupos.append(atual)
+    linhas = []
+    for g in grupos:
+        fim_grupo = min(g[-1]["f"] + 0.25, ate)
+        for k, p in enumerate(g):
+            ini = p["i"]
+            fim = g[k + 1]["i"] if k + 1 < len(g) else fim_grupo
+            if fim <= ini:
+                continue
+            txt = " ".join(("{\\c&H6DC4F2&\\fscx112\\fscy112}" + q["p"].strip() + "{\\c&HFFFFFF&\\fscx100\\fscy100}") if j == k else q["p"].strip() for j, q in enumerate(g))
+            efeito = "{\\fad(90,0)}" if k == 0 else ""
+            linhas.append(f"Dialogue: 0,{_t(ini)},{_t(fim)},Fala,,0,0,0,,{efeito}{txt}")
+    cab = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {W}
+PlayResY: {H}
+WrapStyle: 0
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Fala,Inter SemiBold,66,&H00FFFFFF,&H00FFFFFF,&H64000000,&H8C000000,0,0,0,0,100,100,0.5,0,1,2.2,1.6,2,90,90,660,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    open(saida, "w", encoding="utf-8").write(cab + "\n".join(linhas) + "\n")
+    return saida
+
+
+def editar_video(orig, spec, saida, dur, com_fala, maximo=45, palavras=None):
     dur_out = min(dur, maximo)
     ov = saida + ".ov.png"
     marca = saida + ".marca.png"
@@ -239,6 +287,10 @@ def editar_video(orig, spec, saida, dur, com_fala, maximo=45):
           f"[1:v]format=rgba,fade=t=out:st={fade_txt:.1f}:d=0.8:alpha=1[t];"
           f"[2:v]format=rgba,fade=t=in:st={fade_txt + 0.6:.1f}:d=0.8:alpha=1[m];"
           f"[v0][t]overlay=0:0[v1];[v1][m]overlay=0:0[v]")
+    ass = legenda_ass(palavras, saida + ".ass", dur_out) if com_fala else None
+    if ass:
+        fontes = FONTES.replace("\\", "/").replace(":", "\\:")
+        vf = vf[:-3] + f"[vl];[vl]ass='{ass}':fontsdir='{fontes}'[v]"
     cmd = ["ffmpeg", "-y", "-v", "error", "-t", f"{dur_out:.2f}", "-i", orig, "-loop", "1", "-t", f"{dur_out:.2f}", "-i", ov,
            "-loop", "1", "-t", f"{dur_out:.2f}", "-i", marca]
     if com_fala:
@@ -250,8 +302,9 @@ def editar_video(orig, spec, saida, dur, com_fala, maximo=45):
     cmd += ["-t", f"{dur_out:.2f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", "30",
             "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", saida]
     run(cmd)
-    for f in (ov, marca):
-        os.remove(f)
+    for f in (ov, marca, saida + ".ass"):
+        if os.path.exists(f):
+            os.remove(f)
 
 
 def capa_de(video, saida, spec):
@@ -346,12 +399,13 @@ def processar(info, reg):
         nit = sorted(nitidez_luz(q) for q in qs)
         if nit and nit[len(nit) // 2][1] < 40:
             return recusar(info, r, reg, "vídeo muito escuro; grave perto da janela ou com a luz acesa")
-        fala = ""
+        fala, palavras = "", []
         if tem_audio:
             mp3 = orig + ".mp3"
             run(["ffmpeg", "-y", "-v", "error", "-i", orig, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", "-t", "300", mp3])
             try:
-                fala = api("transcrever", binario=open(mp3, "rb").read()).get("texto", "").strip()
+                tr = api("transcrever", binario=open(mp3, "rb").read())
+                fala, palavras = tr.get("texto", "").strip(), tr.get("palavras") or []
             finally:
                 os.remove(mp3)
         a = api("analisar", {"tipo": "video", "imagens": [b64(q) for q in qs], "fala": fala, "nota": info.get("nota", ""), "resposta": info.get("resposta", "")}, timeout=180)
@@ -387,14 +441,14 @@ def processar(info, reg):
         com_fala = len(fala.split()) >= 6
         if a.get("formato") == "reel" and com_fala and dur >= 8:
             out = os.path.join(MIDIA, nome + "_reel.mp4")
-            editar_video(orig, spec, out, dur, True, maximo=90)
+            editar_video(orig, spec, out, dur, True, maximo=90, palavras=palavras)
             capa = os.path.join(MIDIA, nome + "_capa.jpg")
             capa_de(out, capa, spec)
             t = agendar({"tipo": "reel", "video": URL_MIDIA + os.path.basename(out), "capa": URL_MIDIA + os.path.basename(capa),
                          "legenda": a.get("legenda", ""), "produtos": produtos, "origem": info["id"]})
             agendados.append(("reel", t))
         out = os.path.join(MIDIA, nome + "_story.mp4")
-        editar_video(orig, spec, out, dur, com_fala, maximo=45)
+        editar_video(orig, spec, out, dur, com_fala, maximo=45, palavras=palavras)
         t = agendar({"tipo": "story", "video": URL_MIDIA + os.path.basename(out), "produtos": produtos, "origem": info["id"]})
         agendados.append(("story", t))
     else:
