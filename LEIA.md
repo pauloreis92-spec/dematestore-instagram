@@ -6,5 +6,5 @@
 - Entrega grátis em Lages; malinha (provar em casa) SÓ para Lages, nunca prometer para fora. Frete grátis SC a partir de R$ 199 no site; até 3x sem juros no cartão no site. Não citar prazo de entrega. Sem desconto no Pix nem cupom de primeira compra.
 - Contato: direct do Instagram ou WhatsApp (49) 99941-2908. Site: usedemate.com.br.
 - Tom sempre positivo, sem emojis em excesso, sem escassez inventada.
-- Ritmo: até 3 publicações por dia (2 stories + 1 feed/carrossel/reel), intervalo mínimo de 1h30, nada entre 22h e 8h.
+- Ritmo (Paulo, 13/12/2026: a Joseane já posta uns 20 por dia, 5 é pouco): até 12 publicações automáticas por dia (até 2 de feed/reel/carrossel e o resto stories), entre 8h e 22h, intervalo mínimo de 40 min entre as automáticas e nunca 3 seguidas em menos de 10 min. O sistema conta também o que a Joseane posta à mão (lê o perfil) e segura as automáticas para o total do dia não passar de ~25. Limite da Meta pela API: 100 por 24 h.
 - Trilhas: banco próprio gerado no ElevenLabs (trilhas/), alternar entre os reels.
