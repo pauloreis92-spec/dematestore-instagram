@@ -36,6 +36,6 @@ Esta conversa é a conexão principal da Dematé. Material novo chega por aqui e
 - IA usa a chave própria do Paulo na Anthropic (nunca o AI Gateway da Netlify).
 
 ## Armazenamento do material na VPS (Paulo, 13/12/2026)
-- Teto de 20 GB só para a Dematé (o serviço recusa envio acima disso e avisa a Joseane antes de chegar no limite).
+- Teto de 20 GB só para a Dematé. O servidor avisa a Joseane pelo WhatsApp dela: um aviso ao passar de 80% (16 GB), outro aos 95% (19 GB) e outro se chegar nos 20 GB e um envio for recusado. Cada aviso vai uma vez só por faixa, com quanto está ocupado e o que ela pode fazer.
 - Peça vendida (baixa no site): fotos e vídeos dela são apagados da VPS automaticamente, e ela sai do estoque de conteúdo.
 - Perto do teto: apaga primeiro o material mais antigo que já foi usado; nunca apaga material de peça disponível que ainda não foi usado sem avisar.
