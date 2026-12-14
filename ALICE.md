@@ -34,3 +34,8 @@ Esta conversa é a conexão principal da Dematé. Material novo chega por aqui e
 - Token Instagram: usuário do sistema (não expira), só na VPS.
 - Direct do Instagram chega pelo app Painel Auto Brasil (mesmo da Íris): a Íris repassa os eventos do @dematestore (ID 17841437631107603) para a Alice, sem mexer no atendimento da Auto Brasil.
 - IA usa a chave própria do Paulo na Anthropic (nunca o AI Gateway da Netlify).
+
+## Armazenamento do material na VPS (Paulo, 13/12/2026)
+- Teto de 20 GB só para a Dematé (o serviço recusa envio acima disso e avisa a Joseane antes de chegar no limite).
+- Peça vendida (baixa no site): fotos e vídeos dela são apagados da VPS automaticamente, e ela sai do estoque de conteúdo.
+- Perto do teto: apaga primeiro o material mais antigo que já foi usado; nunca apaga material de peça disponível que ainda não foi usado sem avisar.
