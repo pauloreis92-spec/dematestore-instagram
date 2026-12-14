@@ -8,3 +8,6 @@
 - Tom sempre positivo, sem emojis em excesso, sem escassez inventada.
 - Ritmo (Paulo, 13/12/2026: a Joseane já posta uns 20 por dia, 5 é pouco): até 12 publicações automáticas por dia (até 2 de feed/reel/carrossel e o resto stories), entre 8h e 22h, intervalo mínimo de 40 min entre as automáticas e nunca 3 seguidas em menos de 10 min. O sistema conta também o que a Joseane posta à mão (lê o perfil) e segura as automáticas para o total do dia não passar de ~25. Limite da Meta pela API: 100 por 24 h.
 - Trilhas: banco próprio gerado no ElevenLabs (trilhas/), alternar entre os reels.
+
+## REGRA (14/12/2026)
+Os posts da Dematé usam APENAS o material que a Joseane envia pelo app (aba Material), gravado na câmera. O site serve só como informação (peça, preço, tamanhos) e para as dicas. A fila antiga feita com fotos/vídeos do site foi pausada (pasta pausados/).
