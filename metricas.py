@@ -77,7 +77,7 @@ def coletar():
         origem = chave.split("#")[1] if chave.startswith("extra-") and "#" in chave else None
         m = mats.get(origem, {}) if origem else {}
         a = m.get("analise") or {}
-        reg.update({"origem": origem, "selo": a.get("selo"), "titulo": a.get("titulo"), "midia": m.get("tipo")})
+        reg.update({"origem": origem, "selo": a.get("selo"), "titulo": a.get("titulo"), "midia": m.get("tipo"), "estilo": m.get("estilo")})
         story = True
         for k, v in (m.get("agendados") or []):
             if v and v[:16] == quando.isoformat()[:16]:
@@ -132,6 +132,11 @@ def aprender(num):
             elif razao < 0.75:
                 max_dia = max(10, max_dia - 2)   # alcance por post caiu: menos e melhores
     temas = sorted(((s, alc(rs), len(rs)) for s, rs in por_selo.items() if len(rs) >= 2), key=lambda x: -x[1])
+    por_estilo = defaultdict(list)
+    for r in regs:
+        if r.get("estilo") and r["tipo"] == "story":
+            por_estilo[r["estilo"]].append(r)
+    estilos = {e: alc(rs) for e, rs in por_estilo.items() if len(rs) >= 3}
     fala = [r for r in stories if r.get("midia") == "video"]
     foto = [r for r in stories if r.get("midia") == "foto"]
     ap = {
@@ -143,6 +148,7 @@ def aprender(num):
         "interacao_story": inter(stories), "interacao_reel": inter(reels),
         "video_vs_foto": {"video": alc(fala), "foto": alc(foto)},
         "temas": temas[:6],
+        "estilos": estilos,
     }
     linhas = [f"{len(regs)} posts medidos. Alcance médio: story {ap['alcance_story']}, reel {ap['alcance_reel']}."]
     if horas:
@@ -151,6 +157,8 @@ def aprender(num):
         linhas.append(f"Vídeo alcança {ap['video_vs_foto']['video']} e foto {ap['video_vs_foto']['foto']} em média.")
     if temas:
         linhas.append("Temas que mais funcionam: " + ", ".join(f"{s} ({a})" for s, a, _ in temas[:4]) + ".")
+    if estilos:
+        linhas.append("Estilo de arte que mais alcança: " + ", ".join(f"{e} ({a})" for e, a in sorted(estilos.items(), key=lambda x: -x[1])) + ".")
     linhas.append(f"Ritmo ideal agora: até {max_dia} posts por dia.")
     ap["resumo"] = " ".join(linhas)
     gravar("aprendizado_metricas.json", ap)

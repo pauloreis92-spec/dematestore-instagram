@@ -120,21 +120,41 @@ def linhas_preco(pecas):
 ALTURA_LINHA = {"selo": 54, "titulo": 104, "preco": 62, "linha": 58, "chamada": 58}
 
 
-def altura_texto(spec):
+def altura_texto(spec, estilo="noite"):
     pecas = spec.get("pecas") or []
-    n = sum([54 if spec.get("selo") else 0, 104 if (spec.get("titulo") or pecas) else 0,
+    n = sum([54 if spec.get("selo") and estilo != "minimal" else 0, 104 if (spec.get("titulo") or pecas) else 0,
              62 * len(linhas_preco(pecas)) if pecas else (58 if spec.get("linha") else 0), 58 if spec.get("chamada") else 0])
     return n + 86
 
 
-def camada_texto(spec, so_marca=False, posicao="base"):
+# estilos da arte: variam para o perfil não ficar repetitivo; as métricas dizem qual alcança mais
+ESTILOS = ["noite", "areia", "minimal"]
+
+
+def escolher_estilo():
+    """Explora e aproveita: 65% o estilo que mais alcança (se já houver números), 35% varia."""
+    ap = ler(os.path.join(DATA, "aprendizado_metricas.json"), {})
+    est = ap.get("estilos") or {}
+    melhores = sorted((k for k in est if k in ESTILOS), key=lambda k: -est[k])
+    ultimos = ler(os.path.join(DATA, "estilos_recentes.json"), [])
+    if melhores and random.random() < 0.65:
+        e = melhores[0]
+    else:
+        opcoes = [x for x in ESTILOS if x not in ultimos[-1:]] or ESTILOS
+        e = random.choice(opcoes)
+    gravar(os.path.join(DATA, "estilos_recentes.json"), (ultimos + [e])[-10:])
+    return e
+
+
+def camada_texto(spec, so_marca=False, posicao="base", estilo="noite"):
     """PNG transparente 1080x1920 com degradê só na faixa do texto e textos legíveis.
     posicao: 'base' (rodapé), 'topo' (alto da tela) ou 'faixa' (rodapé sobre a faixa livre abaixo da foto)."""
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     linhas = []
     pecas = spec.get("pecas") or []
+    claro = estilo == "areia" and posicao == "faixa"
     if not so_marca:
-        if spec.get("selo"):
+        if spec.get("selo") and estilo != "minimal":
             linhas.append(("selo", spec["selo"].upper()[:28]))
         titulo = spec.get("titulo") or (pecas[0]["nome"] if pecas else "")
         if titulo:
@@ -156,34 +176,38 @@ def camada_texto(spec, so_marca=False, posicao="base"):
         else:
             t = max(0, (y - (topo - 280)) / (H - (topo - 280)))
         g.putpixel((0, y), int(200 * (t ** 1.15)))
-    sombra = Image.new("RGBA", (W, H), (10, 8, 8, 255))
-    sombra.putalpha(g.resize((W, H)))
+    sombra = Image.new("RGBA", (W, H), (246, 240, 232, 255) if claro else (10, 8, 8, 255))
+    sombra.putalpha(g.resize((W, H)).point(lambda a: min(255, int(a * 1.25))) if claro else g.resize((W, H)))
     img = Image.alpha_composite(img, sombra)
     txt = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(txt)
+    COR = (34, 30, 27, 255) if claro else (255, 255, 255, 255)
+    COR2 = (90, 80, 70, 255) if claro else (245, 245, 245, 255)
+    OURO = (166, 132, 82, 255)
     y = topo
     for k, t in linhas:
         if k == "selo":
-            espacado(d, W / 2, y, t, inter(25, "SemiBold"), (255, 255, 255, 255), gap=7)
+            espacado(d, W / 2, y, t, inter(25, "SemiBold"), OURO if claro else COR, gap=7)
         elif k == "titulo":
-            d.text((W / 2, y), t, font=serif(66 if len(t) <= 22 else 54, "Medium"), fill=(255, 255, 255, 255), anchor="ma")
+            d.text((W / 2, y), t, font=serif(66 if len(t) <= 22 else 54, "Medium"), fill=COR, anchor="ma")
         elif k == "preco":
-            d.text((W / 2, y), t, font=inter(40, "Medium"), fill=(255, 255, 255, 255), anchor="ma")
+            d.text((W / 2, y), t, font=inter(40, "Medium"), fill=COR, anchor="ma")
         elif k == "linha":
-            d.text((W / 2, y), t, font=inter(34, "Regular"), fill=(245, 245, 245, 255), anchor="ma")
+            d.text((W / 2, y), t, font=inter(34, "Regular"), fill=COR2, anchor="ma")
         elif k == "chamada":
-            d.text((W / 2, y + 4), t, font=inter(32, "Medium"), fill=(255, 255, 255, 255), anchor="ma")
+            d.text((W / 2, y + 4), t, font=inter(32, "Medium"), fill=COR, anchor="ma")
         y += altura[k]
     if posicao == "topo":
         # marca discreta no rodapé
-        espacado(d, W / 2, H - 120, "DEMATÉ STORE", serif(30, "SemiBold"), (255, 255, 255, 235), gap=9)
+        espacado(d, W / 2, H - 120, "DEMATÉ STORE", serif(30, "SemiBold"), COR, gap=9)
     else:
-        d.line((W / 2 - 40, y + 18, W / 2 + 40, y + 18), fill=(255, 255, 255, 230), width=2)
-        espacado(d, W / 2, y + 34, "DEMATÉ STORE", serif(31, "SemiBold"), (255, 255, 255, 255), gap=9)
-    som = txt.filter(ImageFilter.GaussianBlur(3))
-    som2 = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    som2.putalpha(som.getchannel("A").point(lambda a: int(a * 0.6)))
-    img = Image.alpha_composite(img, som2)
+        d.line((W / 2 - 40, y + 18, W / 2 + 40, y + 18), fill=(OURO if claro else (255, 255, 255, 230)), width=2)
+        espacado(d, W / 2, y + 34, "DEMATÉ STORE", serif(31, "SemiBold"), COR, gap=9)
+    if not claro:
+        som = txt.filter(ImageFilter.GaussianBlur(3))
+        som2 = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        som2.putalpha(som.getchannel("A").point(lambda a: int(a * 0.6)))
+        img = Image.alpha_composite(img, som2)
     return Image.alpha_composite(img, txt)
 
 
@@ -261,12 +285,12 @@ def b64(im, lado=768):
 
 
 # ---------------- edição ----------------
-def editar_foto(orig, spec, saida, posicao="base"):
+def editar_foto(orig, spec, saida, posicao="base", estilo="noite"):
     if posicao == "faixa":
-        base = foto_cheia(orig, faixa=altura_texto(spec) + 110 + 40).convert("RGBA")
+        base = foto_cheia(orig, faixa=altura_texto(spec, estilo) + 110 + 40).convert("RGBA")
     else:
         base = foto_cheia(orig).convert("RGBA")
-    Image.alpha_composite(base, camada_texto(spec, posicao=posicao)).convert("RGB").save(saida, quality=95)
+    Image.alpha_composite(base, camada_texto(spec, posicao=posicao, estilo=estilo)).convert("RGB").save(saida, quality=95)
 
 
 def trilha():
@@ -458,7 +482,23 @@ def miniatura(orig, video, mid):
         return None
 
 
+def desagendar(mid):
+    """Tira da fila os posts ainda não publicados deste material (para refazer com a resposta nova)."""
+    agora = datetime.now(BRT).isoformat(timespec="minutes")
+    for f in os.listdir(EXTRA):
+        if not f.endswith(".json"):
+            continue
+        arq = os.path.join(EXTRA, f)
+        lista = ler(arq, [])
+        nova = [x for x in lista if not (x.get("origem") == mid and x.get("quando", "") > agora)]
+        if len(nova) != len(lista):
+            gravar(arq, nova)
+
+
 def processar(info, reg):
+    if reg[info["id"]].get("agendados"):
+        desagendar(info["id"])
+        reg[info["id"]]["agendados"] = []
     orig = reg[info["id"]]["orig"]
     video = "video" in info.get("tipo", "") or orig.endswith((".mp4", ".mov", ".m4v", ".webm"))
     r = reg[info["id"]]
@@ -534,8 +574,10 @@ def processar(info, reg):
         posicoes = [a.get("posicao_texto") if a.get("posicao_texto") in ("base", "topo", "faixa") else "base"]
         posicoes += [p for p in ("faixa", "topo", "base") if p not in posicoes]
         aprovado, problemas = False, ""
+        estilo = escolher_estilo()
+        r["estilo"] = estilo
         for pos in posicoes:
-            editar_foto(orig, spec, out, pos)
+            editar_foto(orig, spec, out, pos, estilo)
             rv = revisar(out, spec)
             if rv.get("ok"):
                 aprovado = True
