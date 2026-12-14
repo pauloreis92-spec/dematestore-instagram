@@ -102,18 +102,31 @@ def espacado(d, cx, y, txt, font, fill, gap=6):
 
 
 def nome_curto(nome):
-    """'Blusa Assimétrica Cetim' -> 'Blusa'; 'Calça off-white' -> 'Calça'."""
-    return (nome or "").split()[0].capitalize() if nome else ""
+    """'Calça Jeans Reta Cintura Alta' -> 'Calça jeans'; 'Regata Básica' -> 'Regata básica'."""
+    if not nome:
+        return "Peça"
+    ps = nome.split()
+    out = ps[0].capitalize()
+    if len(ps) > 1 and ps[1].lower() not in ("de", "da", "do", "em", "com", "e") and len(ps[1]) <= 9:
+        out += " " + ps[1].lower()
+    return out
+
+
+def lista_tamanhos(t):
+    t = [str(x).strip() for x in (t or []) if str(x).strip()]
+    if not t:
+        return ""
+    return "Tam. " + (t[0] if len(t) == 1 else ", ".join(t[:-1]) + " e " + t[-1])
 
 
 def linhas_preco(pecas):
-    """Preço é sempre POR PEÇA: uma linha para cada peça, com nome curto quando houver mais de uma."""
+    """Preço é sempre POR PEÇA e sempre com o nome da peça, mesmo quando é uma só:
+    'Calça jeans  R$ 330  ·  Tam. 36 e 40'. Nunca um número solto que deixe dúvida."""
     out = []
     for p in pecas[:3]:
         v = f"de {brl(p['preco'])} por {brl(p['promo'])}" if p.get("promo") else brl(p["preco"])
-        tam = " ".join(p.get("tamanhos") or [])
-        txt = (f"{nome_curto(p.get('nome'))}  {v}" if len(pecas) > 1 else v) + (f"  ·  {tam}" if tam else "")
-        out.append(txt)
+        tam = lista_tamanhos(p.get("tamanhos"))
+        out.append(f"{nome_curto(p.get('nome'))}  {v}" + (f"  ·  {tam}" if tam else ""))
     return out
 
 
