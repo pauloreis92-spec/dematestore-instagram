@@ -725,7 +725,7 @@ def video_com_abertura(orig, titulo, dur_out, base):
     return junto
 
 
-def editar_video(orig, spec, saida, dur, com_fala, maximo=45, palavras=None, abertura=True):
+def editar_video(orig, spec, saida, dur, com_fala, maximo=45, palavras=None, abertura=True, posicao="base"):
     dur_out = min(dur, maximo)
     pre = None
     if abertura and spec.get("titulo") and dur_out >= 6:
@@ -738,7 +738,7 @@ def editar_video(orig, spec, saida, dur, com_fala, maximo=45, palavras=None, abe
             log("aviso abertura:", e)
     ov = saida + ".ov.png"
     marca = saida + ".marca.png"
-    camada_texto(spec).save(ov)
+    camada_texto(spec, posicao=posicao).save(ov)
     fade_txt = max(4.0, min(7.0, dur_out * 0.45))
     if com_fala and palavras:
         fade_txt = 3.6
@@ -1091,12 +1091,12 @@ def revisar_video(video, spec):
 
 def video_aprovado(orig, spec, out, dur, com_fala, maximo, palavras, mid):
     """Edita e confere; se o revisor reprovar, tenta sem a abertura especial; se ainda reprovar, não posta."""
-    for abertura in (True, False):
-        editar_video(orig, spec, out, dur, com_fala, maximo=maximo, palavras=palavras, abertura=abertura)
+    for abertura, posicao in ((True, "base"), (False, "base"), (False, "topo")):
+        editar_video(orig, spec, out, dur, com_fala, maximo=maximo, palavras=palavras, abertura=abertura, posicao=posicao)
         rv = revisar_video(out, spec)
         if rv.get("ok"):
             return True, ""
-        log("REVISAO VIDEO", mid, "abertura" if abertura else "simples", rv.get("problemas"))
+        log("REVISAO VIDEO", mid, "abertura" if abertura else posicao, rv.get("problemas"))
     return False, rv.get("problemas") or "vídeo não passou na revisão"
 
 
