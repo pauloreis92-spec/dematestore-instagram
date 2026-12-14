@@ -183,7 +183,7 @@ def camada_texto(spec, so_marca=False, posicao="base", estilo="noite"):
     d = ImageDraw.Draw(txt)
     COR = (34, 30, 27, 255) if claro else (255, 255, 255, 255)
     COR2 = (90, 80, 70, 255) if claro else (245, 245, 245, 255)
-    OURO = (166, 132, 82, 255)
+    OURO = (128, 96, 52, 255)
     y = topo
     for k, t in linhas:
         if k == "selo":
@@ -308,42 +308,28 @@ def _quebra(d, t, f, larg):
     return ls
 
 
-def tela_cheia(orig, spec, corpo, livre, saida, estilo="noite", pes=False):
-    """Foto em tela cheia (como sai da câmera). Corta só teto/chão sobrando, nunca a cabeça nem a peça.
-    Texto dentro da área livre (fundo sem pessoa/roupa), com sombra suave só atrás das letras.
-    corpo e livre = [x0,y0,x1,y1] (0..1 da foto original)."""
-    im = ImageOps.exif_transpose(Image.open(orig)).convert("RGB")
-    iw, ih = im.size
-    x0c, y0c, x1c, y1c = [max(0.0, min(1.0, float(v))) for v in corpo]
-    lx0, ly0, lx1, ly1 = [max(0.0, min(1.0, float(v))) for v in livre]
-    alvo = iw * H / W
-    # cabe em tela cheia se o corpo cabe, ou se a roupa já continua para fora da foto (pés não aparecem):
-    # aí corta só embaixo, mantendo a cabeça; com os pés aparecendo, nunca corta (altura toda)
-    if alvo <= ih and ((y1c - y0c) * ih + 0.05 * ih <= alvo or not pes):
-        topo = max(0, min(y0c * ih - 0.045 * ih, ih - alvo))
-        base = im.crop((0, int(topo), iw, int(topo + alvo))).resize((W, H), Image.LANCZOS)
-        px = lambda x: x * W
-        py = lambda y: (y * ih - topo) / alvo * H
-    else:
-        base = foto_cheia(orig)
-        esc = min(W / iw, H / ih)
-        offx, offy = (W - iw * esc) / 2, (H - ih * esc) / 2
-        px = lambda x: offx + x * iw * esc
-        py = lambda y: offy + y * ih * esc
-    # área livre na tela (com folga); as bordas da tela também valem como livres
-    bx0 = 54 if lx0 <= 0.02 else int(px(lx0)) + 24
-    bx1 = W - 54 if lx1 >= 0.98 else int(px(lx1)) - 24
-    by0, by1 = max(170, int(py(ly0)) + 20), min(H - 230, int(py(ly1)) - 20)
-    larg, alt_livre = bx1 - bx0, by1 - by0
-    if larg < 200 or alt_livre < 220:
-        return False
-    lado = "esquerda" if (bx0 + bx1) / 2 < W / 2 else "direita"
-    x_ini, x_fim = bx0, bx1
+_SESSAO_PESSOA = None
+
+
+def mascara_pessoa(im):
+    """Máscara da pessoa (com roupa) para nunca pôr texto em cima dela. None se o modelo não estiver disponível."""
+    global _SESSAO_PESSOA
+    try:
+        from rembg import new_session, remove
+        if _SESSAO_PESSOA is None:
+            os.environ.setdefault("U2NET_HOME", os.path.join(DATA, "u2net"))
+            _SESSAO_PESSOA = new_session("u2net_human_seg")
+        p = im.copy()
+        p.thumbnail((540, 1200))
+        return remove(p, session=_SESSAO_PESSOA, only_mask=True).resize(im.size)
+    except Exception as e:
+        log("MASCARA", str(e)[:150])
+        return None
+
+
+def _linhas_texto(d, spec, larg, estilo):
     k = max(0.7, min(1.0, larg / 380))
-    txt = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    d = ImageDraw.Draw(txt)
-    al, xa = ("la", x_ini) if lado == "esquerda" else ("ra", x_fim)
-    f_tit, f_pre, f_cha, f_selo = serif(int(64 * k), "Medium"), inter(int(40 * k), "Medium"), inter(int(33 * k), "Regular"), inter(int(27 * k), "SemiBold")
+    f_tit, f_pre, f_cha, f_selo = serif(int(64 * k), "Medium"), inter(int(40 * k), "Medium"), inter(int(33 * k), "Regular"), inter(int(28 * k), "SemiBold")
     linhas = []
     if spec.get("selo") and estilo != "minimal":
         linhas.append(("selo", spec["selo"].upper()[:26], f_selo, int(50 * k)))
@@ -351,34 +337,106 @@ def tela_cheia(orig, spec, corpo, livre, saida, estilo="noite", pes=False):
     for l in _quebra(d, titulo[:40], f_tit, larg)[:3]:
         linhas.append(("tit", l, f_tit, int(74 * k)))
     linhas.append(("esp", "", None, 10))
-    # linha de preço nunca quebra no meio: se não couber, a letra diminui um pouco (até um mínimo legível)
     pcs = spec.get("pecas") or []
-    precos = []
     for p in pcs[:3]:
         tam_txt = " ".join(p.get("tamanhos") or [])
         nome = (nome_curto(p.get("nome")) + " ") if len(pcs) > 1 else ""
-        atual = p.get("promo") or p["preco"]
-        precos.append((f"{nome}{brl(atual)}" + (f" · {tam_txt}" if tam_txt else ""), f"de {brl(p['preco'])}" if p.get("promo") else ""))
-    for t, antes in precos:
+        t = f"{nome}{brl(p.get('promo') or p['preco'])}" + (f" · {tam_txt}" if tam_txt else "")
         tam = int(40 * k)
-        while tam > 27 and d.textlength(t, font=inter(tam, "Medium")) > larg:
+        while tam > 31 and d.textlength(t, font=inter(tam, "Medium")) > larg:
             tam -= 1
         if d.textlength(t, font=inter(tam, "Medium")) > larg:
-            return False
-        if antes:
+            return None, 0
+        if p.get("promo"):
             linhas.append(("pre", t, inter(tam, "Medium"), int(tam * 1.15)))
-            linhas.append(("antes", antes, inter(int(tam * 0.72), "Regular"), int(tam * 1.2)))
+            linhas.append(("antes", f"de {brl(p['preco'])}", inter(int(tam * 0.75), "Regular"), int(tam * 1.25)))
         else:
             linhas.append(("pre", t, inter(tam, "Medium"), int(tam * 1.35)))
-    if not spec.get("pecas") and spec.get("linha"):
+    if not pcs and spec.get("linha"):
         for l in _quebra(d, spec["linha"][:60], f_pre, larg):
             linhas.append(("pre", l, f_pre, int(54 * k)))
     if spec.get("chamada"):
         linhas.append(("cha", spec["chamada"][:40], f_cha, int(56 * k)))
-    total = sum(a for *_, a in linhas)
-    if total > alt_livre + 40:
+    linhas.append(("marca", "DEMATÉ STORE", serif(int(26 * k), "SemiBold"), int(60 * k)))
+    return linhas, sum(a for *_, a in linhas)
+
+
+def tela_cheia(orig, spec, saida, estilo="noite", pes=False, corpo=None):
+    """Foto em tela cheia (como sai da câmera). Corta só teto/chão sobrando, nunca a cabeça nem a peça.
+    O texto vai onde a máscara da pessoa mostra fundo livre, com sombra suave só atrás das letras."""
+    import numpy as np
+    im = ImageOps.exif_transpose(Image.open(orig)).convert("RGB")
+    iw, ih = im.size
+    m = mascara_pessoa(im)
+    if m is None:
         return False
-    y = int(by0 + (alt_livre - total) / 2)
+    ma = np.asarray(m.convert("L")) > 110
+    linhas_p = np.where(ma.any(axis=1))[0]
+    if not len(linhas_p):
+        return False
+    y0c, y1c = linhas_p[0] / ih, linhas_p[-1] / ih
+    if isinstance(corpo, list) and len(corpo) == 4:
+        # a IA vê pés/barra que a máscara às vezes perde (roupa clara no chão claro)
+        try:
+            y0c, y1c = min(y0c, float(corpo[1])), max(y1c, float(corpo[3]))
+        except (TypeError, ValueError):
+            pass
+    toca_baixo = y1c > 0.985 and not pes
+    alvo = iw * H / W
+    if alvo <= ih and ((y1c - y0c) * ih + 0.06 * ih <= alvo or toca_baixo):
+        topo = max(0, min(y0c * ih - 0.045 * ih, ih - alvo))
+        caixa = (0, int(topo), iw, int(topo + alvo))
+        base = im.crop(caixa).resize((W, H), Image.LANCZOS)
+        mc = m.crop(caixa).resize((W, H))
+    else:
+        base = foto_cheia(orig)
+        esc = min(W / iw, H / ih)
+        mc = Image.new("L", (W, H), 0)
+        mm = m.resize((round(iw * esc), round(ih * esc)))
+        mc.paste(mm, ((W - mm.width) // 2, (H - mm.height) // 2))
+    # pessoa + folga (celular, cabelo, braço)
+    mcd = np.asarray(mc.convert("L").filter(ImageFilter.MaxFilter(9)).resize((W // 4, H // 4))) > 60
+    if _tela_cheia_compor(base, mcd, spec, saida, estilo):
+        return True
+    # pouco espaço: versão enxuta (sem selo e sem chamada), ainda com preço por peça
+    enxuto = dict(spec, selo=None, chamada=None)
+    return _tela_cheia_compor(base, mcd, enxuto, saida, "minimal")
+
+
+def _tela_cheia_compor(base, mcd, spec, saida, estilo):
+    import numpy as np
+    # dilata a máscara em ~40 px (10 px na escala 1/4)
+    pad = np.pad(mcd, 8)
+    dil = np.zeros_like(mcd)
+    for dy in range(-8, 9, 2):
+        for dx in range(-8, 9, 2):
+            dil |= pad[8 + dy:8 + dy + mcd.shape[0], 8 + dx:8 + dx + mcd.shape[1]]
+    txt = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(txt)
+    melhor = None
+    for lado in ("esquerda", "direita"):
+        for y_top in range(180, H - 380, 40):
+            for larg_try in (440, 400, 360, 320, 280, 250):
+                linhas, total = _linhas_texto(d, spec, larg_try, estilo)
+                if not linhas or y_top + total > H - 250:
+                    continue
+                r0, r1 = (y_top - 40) // 4, (y_top + total + 30) // 4
+                if lado == "esquerda":
+                    c0, c1 = 54 // 4 - 4, (54 + larg_try) // 4 + 4
+                else:
+                    c0, c1 = (W - 54 - larg_try) // 4 - 4, (W - 54) // 4 + 4
+                if dil[max(0, r0):r1, max(0, c0):c1].any():
+                    continue
+                # prefere letras maiores e o bloco na altura do peito/cintura (~35-55% da tela)
+                nota = larg_try - abs((y_top + total / 2) / H - 0.45) * 400
+                if not melhor or nota > melhor[0]:
+                    melhor = (nota, lado, y_top, larg_try, linhas, total)
+                break
+    if not melhor:
+        return False
+    _, lado, y, larg, linhas, total = melhor
+    x_ini, x_fim = (54, 54 + larg) if lado == "esquerda" else (W - 54 - larg, W - 54)
+    al, xa = ("la", x_ini) if lado == "esquerda" else ("ra", x_fim)
     # sombra suave só atrás do bloco
     sh = Image.new("L", (W, H), 0)
     bx0, bx1 = (x_ini - 60, x_ini + larg + 60) if lado == "esquerda" else (x_fim - larg - 60, x_fim + 60)
@@ -400,18 +458,16 @@ def tela_cheia(orig, spec, corpo, livre, saida, estilo="noite", pes=False):
             d.line((xx, hy, xx + w_, hy), fill=(225, 218, 208, 255), width=2)
         elif k == "cha":
             d.text((xa, y + 8), t, font=f, fill=(244, 240, 234, 255), anchor=al)
+        elif k == "marca":
+            w_ = sum(d.textlength(ch, font=f) + 7 for ch in t) - 7
+            x0m = xa if al == "la" else xa - w_
+            d.line((x0m, y + 14, x0m + 60, y + 14) if al == "la" else (xa - 60, y + 14, xa, y + 14), fill=(236, 214, 170, 230), width=2)
+            espacado(d, x0m + w_ / 2, y + 28, t, f, (255, 255, 255, 240), gap=7)
         y += a
-    # marca discreta no rodapé
-    g = Image.new("L", (1, H))
-    for yy in range(H):
-        g.putpixel((0, yy), int(140 * max(0.0, (yy - H * 0.87) / (H * 0.13)) ** 1.2))
-    rod = Image.new("RGBA", (W, H), (12, 10, 9, 255))
-    rod.putalpha(g.resize((W, H)))
-    espacado(d, W / 2, H - 120, "DEMATÉ STORE", serif(30, "SemiBold"), (255, 255, 255, 240), gap=9)
     som = txt.filter(ImageFilter.GaussianBlur(3))
     s2 = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     s2.putalpha(som.getchannel("A").point(lambda v: int(v * 0.6)))
-    out = Image.alpha_composite(Image.alpha_composite(Image.alpha_composite(base.convert("RGBA"), camada), rod), s2)
+    out = Image.alpha_composite(Image.alpha_composite(base.convert("RGBA"), camada), s2)
     Image.alpha_composite(out, txt).convert("RGB").save(saida, quality=95)
     return True
 
@@ -695,21 +751,17 @@ def processar(info, reg):
     else:
         out = os.path.join(MIDIA, nome + "_story.jpg")
         posicoes = []
-        corpo, livres = a.get("corpo"), a.get("areas_livres") or []
-        ok_box = lambda b: isinstance(b, list) and len(b) == 4 and all(isinstance(v, (int, float)) for v in b)
-        if ok_box(corpo):
-            posicoes += [("tela", b) for b in livres[:3] if ok_box(b)]
-        posicoes += ["faixa"]
+        posicoes += [("tela", None), "faixa", "faixa_noite"]
         aprovado, problemas = False, ""
         estilo = escolher_estilo()
         r["estilo"] = estilo
         for pos in posicoes:
             if isinstance(pos, tuple):
-                if not tela_cheia(orig, spec, corpo, pos[1], out, estilo, pes=bool(a.get("pes_visiveis"))):
+                if not tela_cheia(orig, spec, out, estilo, pes=bool(a.get("pes_visiveis")), corpo=a.get("corpo")):
                     continue
                 r["modelo"] = "tela"
             else:
-                editar_foto(orig, spec, out, pos, estilo)
+                editar_foto(orig, spec, out, "faixa", "noite" if pos == "faixa_noite" else estilo)
                 r["modelo"] = pos
             rv = revisar(out, spec)
             if rv.get("ok"):
