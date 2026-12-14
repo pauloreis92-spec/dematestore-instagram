@@ -571,7 +571,7 @@ def main():
         gravar(os.path.join(DATA, "material.json"), reg)
     try:
         import metricas
-        metricas.main(enviar=lambda rota, corpo: api(rota, corpo))
+        metricas.main(enviar=lambda rota, corpo: api(rota, corpo), ler_api=lambda rota: api(rota))
     except Exception as e:
         log("aviso métricas:", e)
     if datetime.now(BRT).minute < 5:

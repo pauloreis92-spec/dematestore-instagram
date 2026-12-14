@@ -29,7 +29,13 @@ def gravar(nome, obj):
 
 
 def insights(mid, metricas, tok):
-    """Pede as métricas; se a Meta recusar alguma, tenta de novo sem ela."""
+    """Pede as métricas; se a Meta recusar alguma, tenta de novo sem ela.
+    Com LER_API (app Alice), usa a chave de métricas guardada lá; senão, o token local."""
+    if LER_API:
+        try:
+            return LER_API("insights?" + urllib.parse.urlencode({"id": mid, "m": ",".join(metricas)}))
+        except Exception as e:
+            return {"_erro": str(e)[:200]}
     ms = list(metricas)
     while ms:
         url = API + f"{mid}/insights?" + urllib.parse.urlencode({"metric": ",".join(ms), "access_token": tok})
@@ -46,9 +52,12 @@ def insights(mid, metricas, tok):
     return {}
 
 
+LER_API = None
+
+
 def coletar():
     tok = ler("tokens.json", {}).get("ig")
-    if not tok:
+    if not tok and not LER_API:
         return
     estado = ler("estado.json", {})
     mats = ler("material.json", {})
@@ -148,7 +157,9 @@ def aprender(num):
     return ap
 
 
-def main(enviar=None):
+def main(enviar=None, ler_api=None):
+    global LER_API
+    LER_API = ler_api
     num = coletar()
     if num is None:
         return
