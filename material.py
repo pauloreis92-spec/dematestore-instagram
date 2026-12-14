@@ -337,20 +337,32 @@ def processar(info, reg):
                 fala = api("transcrever", binario=open(mp3, "rb").read()).get("texto", "").strip()
             finally:
                 os.remove(mp3)
-        a = api("analisar", {"tipo": "video", "imagens": [b64(q) for q in qs], "fala": fala, "nota": info.get("nota", "")}, timeout=180)
+        a = api("analisar", {"tipo": "video", "imagens": [b64(q) for q in qs], "fala": fala, "nota": info.get("nota", ""), "resposta": info.get("resposta", "")}, timeout=180)
     else:
         ok, motivo = qualidade_foto(orig)
         if not ok:
             return recusar(info, r, reg, motivo)
-        a = api("analisar", {"tipo": "foto", "imagens": [b64(ImageOps.exif_transpose(Image.open(orig)).convert("RGB"), 1024)], "nota": info.get("nota", "")}, timeout=180)
+        a = api("analisar", {"tipo": "foto", "imagens": [b64(ImageOps.exif_transpose(Image.open(orig)).convert("RGB"), 1024)], "nota": info.get("nota", ""), "resposta": info.get("resposta", "")}, timeout=180)
     r["analise"] = a
     if not a.get("ok", True):
         return recusar(info, r, reg, a.get("motivo") or "a IA não aprovou a qualidade")
+    # dúvida de preço/peça: não posta, pergunta para a Joseane (ela responde no app)
+    if a.get("duvida") and not info.get("resposta"):
+        r["pendente"] = False
+        r["aguardando"] = True
+        api("marcar", {"id": info["id"], "status": "duvida", "motivo": a["duvida"]})
+        api("avisar", {"texto": f"Alice aqui. Antes de postar um material seu fiquei com uma dúvida: {a['duvida']} Me responde no app, na aba Material."})
+        log("DUVIDA", info["id"], a["duvida"])
+        return
     if a.get("fornecedor"):
         a["chamada"] = a.get("chamada") or "Chama no direct"
     spec = {k: a.get(k) for k in ("selo", "titulo", "linha", "chamada")}
     spec["pecas"] = a.get("pecas") or []
-    produtos = [{"id": p["id"], "preco": p["preco"], "promo": p.get("promo")} for p in spec["pecas"]]
+    nov = a.get("novidade") or {}
+    if not spec["pecas"] and nov.get("nome") and nov.get("preco_novidade"):
+        # peça nova que ainda não está no site: preço da fala dela (ou da resposta)
+        spec["pecas"] = [{"id": None, "nome": nov["nome"], "preco": float(nov["preco_novidade"]), "promo": None, "tamanhos": nov.get("tamanhos") or []}]
+    produtos = [{"id": p["id"], "preco": p["preco"], "promo": p.get("promo")} for p in spec["pecas"] if p.get("id")]
     nome = info["id"]
     agendados = []
     if video:
@@ -374,7 +386,7 @@ def processar(info, reg):
         t = agendar({"tipo": "story", "imagem": URL_MIDIA + os.path.basename(out), "produtos": produtos, "origem": info["id"]})
         agendados.append(("story", t))
     r["agendados"] = [(k, t.isoformat() if t else None) for k, t in agendados]
-    r["pecas"] = [p["id"] for p in spec["pecas"]]
+    r["pecas"] = [p["id"] for p in spec["pecas"] if p.get("id")]
     r["pendente"] = False
     quando = ", ".join(f"{k} {t:%d/%m %H:%M}" for k, t in agendados if t) or "sem horário livre nos próximos dias"
     api("marcar", {"id": info["id"], "status": "agendado", "resultado": f"{spec.get('titulo') or 'Post'}: {quando}"})
@@ -449,6 +461,10 @@ def main():
         return
     # 1) traz os originais para cá e libera o espaço no app
     for info in pend:
+        if info.get("status") == "respondido" and info["id"] in reg and reg[info["id"]].get("orig") and os.path.exists(reg[info["id"]]["orig"]):
+            reg[info["id"]].update({"info": info, "pendente": True, "aguardando": False, "erros": 0})
+            api("marcar", {"id": info["id"], "status": "na_vps"})
+            continue
         try:
             orig = baixar(info)
             reg[info["id"]] = {"orig": orig, "info": info, "em": time.time(), "pendente": True, "erros": 0}
