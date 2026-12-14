@@ -442,11 +442,28 @@ def baixar(info):
     return destino
 
 
+def miniatura(orig, video, mid):
+    """Miniatura para o app mostrar de qual foto/vídeo a Alice está falando."""
+    out = os.path.join(MIDIA, mid + "_mini.jpg")
+    try:
+        if not os.path.exists(out):
+            if video:
+                run(["ffmpeg", "-y", "-v", "error", "-ss", "1", "-i", orig, "-frames:v", "1", "-vf", "scale=360:-2", out])
+            else:
+                im = ImageOps.exif_transpose(Image.open(orig)).convert("RGB")
+                im.thumbnail((360, 640))
+                im.save(out, quality=80)
+        return URL_MIDIA + os.path.basename(out)
+    except Exception:
+        return None
+
+
 def processar(info, reg):
     orig = reg[info["id"]]["orig"]
     video = "video" in info.get("tipo", "") or orig.endswith((".mp4", ".mov", ".m4v", ".webm"))
     r = reg[info["id"]]
     r.update({"tipo": "video" if video else "foto", "nota": info.get("nota", "")})
+    r["mini"] = miniatura(orig, video, info["id"])
     if video:
         dur, w, h, tem_audio = sondar(orig)
         if min(w, h) < 700:
@@ -482,7 +499,7 @@ def processar(info, reg):
     if a.get("duvida"):
         r["pendente"] = False
         r["aguardando"] = True
-        api("marcar", {"id": info["id"], "status": "duvida", "motivo": a["duvida"]})
+        api("marcar", {"id": info["id"], "status": "duvida", "motivo": a["duvida"], "mini": r.get("mini")})
         api("avisar", {"texto": f"Alice aqui. Antes de postar um material seu fiquei com uma dúvida: {a['duvida']} Pode me responder aqui mesmo, por texto ou áudio."})
         log("DUVIDA", info["id"], a["duvida"])
         return
@@ -536,7 +553,8 @@ def processar(info, reg):
     r["pecas"] = [p["id"] for p in spec["pecas"] if p.get("id")]
     r["pendente"] = False
     quando = ", ".join(f"{k} {t:%d/%m %H:%M}" for k, t in agendados if t) or "sem horário livre nos próximos dias"
-    api("marcar", {"id": info["id"], "status": "agendado", "resultado": f"{spec.get('titulo') or 'Post'}: {quando}"})
+    api("marcar", {"id": info["id"], "status": "agendado", "resultado": f"{spec.get('titulo') or 'Post'}: {quando}", "mini": r.get("mini"),
+                   "previa": (URL_MIDIA + nome + "_story.jpg") if not video else r.get("mini"), "quando": next((t.isoformat() for k, t in agendados if t), None)})
     log("OK", info["id"], quando)
 
 
@@ -553,7 +571,7 @@ def revisar(caminho, spec):
 def recusar(info, r, reg, motivo, avisar=True):
     r["recusado"] = motivo
     r["pendente"] = False
-    api("marcar", {"id": info["id"], "status": "recusado", "motivo": motivo})
+    api("marcar", {"id": info["id"], "status": "recusado", "motivo": motivo, "mini": r.get("mini")})
     if avisar:
         api("avisar", {"texto": f"Alice aqui. Não postei um material que você mandou ({info.get('nome', 'arquivo')}): {motivo}. Se puder, grava de novo que eu edito e posto."})
     log("RECUSADO", info["id"], motivo)
