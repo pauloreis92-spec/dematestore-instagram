@@ -566,7 +566,7 @@ def legenda_ass(palavras, saida, ate, inicio=0.0):
         if fim <= ini:
             continue
         palavras_g = [q["p"].strip() for q in g]
-        texto = " ".join(palavras_g)
+        texto = corrigir_texto(" ".join(palavras_g))  # legenda em português correto ("pra" vira "para")
         linhas.append(f"Dialogue: 0,{_t(ini)},{_t(fim)},Fala,,0,0,0,,{{\\fad(150,120)}}{texto}")
     cab = f"""[Script Info]
 ScriptType: v4.00+
