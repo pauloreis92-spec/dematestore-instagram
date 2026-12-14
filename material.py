@@ -169,7 +169,7 @@ def camada_texto(spec, so_marca=False, posicao="base", estilo="noite"):
     if not so_marca:
         if spec.get("selo") and estilo != "minimal":
             linhas.append(("selo", spec["selo"].upper()[:28]))
-        titulo = spec.get("titulo") or (pecas[0]["nome"] if pecas else "")
+        titulo = "" if spec.get("sem_titulo") else (spec.get("titulo") or (pecas[0]["nome"] if pecas else ""))
         if titulo:
             linhas.append(("titulo", titulo[:34]))
         if pecas:
@@ -608,8 +608,134 @@ def sombra_baixo(saida):
     return saida
 
 
-def editar_video(orig, spec, saida, dur, com_fala, maximo=45, palavras=None):
+# ---------------- abertura com o título ATRÁS da pessoa (estilo dos reels que mais prendem) ----------------
+def _camada_titulo_grande(titulo, escuro=False, centro=0.215, lado="meio"):
+    """Título grande e elegante (2-3 linhas). lado: 'meio' (largura toda) ou 'esq'/'dir' (coluna livre ao lado dela)."""
+    pal = titulo.split()
+    if len(pal) <= 2:
+        linhas_t = pal
+    else:
+        k = min(range(1, len(pal)), key=lambda k: abs(len(" ".join(pal[:k])) - len(" ".join(pal[k:]))))
+        linhas_t = [" ".join(pal[:k]), " ".join(pal[k:])]
+        if lado != "meio" and len(pal) >= 4:
+            linhas_t = [" ".join(pal[i:i + 2]) for i in range(0, len(pal), 2)]
+    larg = 960 if lado == "meio" else 560
+    tam = 220
+    while tam > 80:
+        f = serif(tam, "SemiBold")
+        if all(f.getbbox(l)[2] - f.getbbox(l)[0] <= larg for l in linhas_t):
+            break
+        tam -= 6
+    f = serif(tam, "SemiBold")
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    alt = int(tam * 1.02)
+    y = int(H * centro - alt * len(linhas_t) / 2)
+    cor = (44, 34, 28, 245) if escuro else (250, 246, 240, 245)
+    x, anc = {"meio": (W / 2, "ma"), "esq": (60, "la"), "dir": (W - 60, "ra")}[lado]
+    for l in linhas_t:
+        d.text((x, y), l, font=f, fill=cor, anchor=anc)
+        y += alt
+    som = img.filter(ImageFilter.GaussianBlur(12))
+    s2 = Image.new("RGBA", (W, H), (255, 255, 255, 0) if escuro else (0, 0, 0, 0))
+    s2.putalpha(som.getchannel("A").point(lambda a: int(a * (0.25 if escuro else 0.35))))
+    return Image.alpha_composite(s2, img)
+
+
+def abertura_atras(video_norm, titulo, saida, T=3.2):
+    """Primeiros segundos: o título aparece grande ATRÁS dela (recorte da pessoa quadro a quadro)."""
+    tmp = saida + "_q"
+    os.makedirs(tmp, exist_ok=True)
+    run(["ffmpeg", "-y", "-v", "error", "-t", f"{T}", "-i", video_norm, "-vf", "fps=30", "-q:v", "2", os.path.join(tmp, "%03d.jpg")])
+    qs = sorted(f for f in os.listdir(tmp) if f.endswith(".jpg"))
+    if not qs:
+        return None
+    # onde o título fica mais visível: testa alturas e mede quanto dele ela cobre (início, meio e fim da abertura)
+    import numpy as np
+    amostras = []
+    for nome in (qs[0], qs[len(qs) // 2], qs[-1]):
+        q = Image.open(os.path.join(tmp, nome)).convert("RGB")
+        m = mascara_pessoa(q)
+        if m is None:
+            shutil.rmtree(tmp, ignore_errors=True)
+            return None
+        amostras.append((np.asarray(q.convert("L"), dtype=np.float32), np.asarray(m.convert("L")) > 110))
+    melhor = None
+    for lado in ("meio", "esq", "dir"):
+        for centro in (0.14, 0.2, 0.27, 0.35, 0.45):
+            letras = np.asarray(_camada_titulo_grande(titulo, False, centro, lado).getchannel("A")) > 180
+            if not letras.any():
+                continue
+            cobre = max(float((letras & pm).sum()) / float(letras.sum()) for _, pm in amostras)
+            if melhor is None or cobre < melhor[0]:
+                melhor = (cobre, centro, letras, lado)
+    if melhor is None or melhor[0] > 0.3:
+        log("abertura: título ficaria escondido atrás dela, uso a abertura normal")
+        shutil.rmtree(tmp, ignore_errors=True)
+        return None
+    _, centro, letras, lado = melhor
+    g, pm = amostras[0]
+    livre = letras & ~pm
+    lum = float(g[livre].mean()) if livre.any() else float(g.mean())
+    camada = _camada_titulo_grande(titulo, escuro=lum > 150, centro=centro, lado=lado)
+    masc = None
+    for i, nome in enumerate(qs):
+        t = i / 30
+        q = Image.open(os.path.join(tmp, nome)).convert("RGB")
+        if i % 2 == 0 or masc is None:
+            m = mascara_pessoa(q)
+            if m is None:
+                shutil.rmtree(tmp, ignore_errors=True)
+                return None
+            masc = m.convert("L").filter(ImageFilter.GaussianBlur(1.2))
+        a = min(1.0, t / 0.45) * min(1.0, max(0.0, (T - t) / 0.35))
+        dy = int((1 - min(1.0, t / 0.45)) * 40)
+        txt = camada if dy == 0 else Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        if dy:
+            txt.paste(camada, (0, dy))
+        if a < 1:
+            txt = txt.copy()
+            txt.putalpha(txt.getchannel("A").point(lambda v, a=a: int(v * a)))
+        fundo = Image.alpha_composite(q.convert("RGBA"), txt).convert("RGB")
+        Image.composite(q, fundo, masc).save(os.path.join(tmp, nome), quality=93)
+    run(["ffmpeg", "-y", "-v", "error", "-framerate", "30", "-i", os.path.join(tmp, "%03d.jpg"), "-c:v", "libx264", "-preset", "veryfast",
+         "-crf", "18", "-pix_fmt", "yuv420p", saida])
+    shutil.rmtree(tmp, ignore_errors=True)
+    return saida
+
+
+def video_com_abertura(orig, titulo, dur_out, base):
+    """Normaliza o vídeo (1080x1920, luz) e troca os primeiros segundos pela abertura com o título atrás dela."""
+    T = 3.2
+    norm = base + ".n.mp4"
+    run(["ffmpeg", "-y", "-v", "error", "-t", f"{dur_out:.2f}", "-i", orig, "-vf",
+         f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,fps=30,eq=brightness=0.03:contrast=1.04:saturation=1.05,unsharp=5:5:0.5",
+         "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", norm])
+    ab = abertura_atras(norm, titulo, base + ".ab.mp4", T)
+    if not ab:
+        return norm
+    junto = base + ".j.mp4"
+    tem_audio = sondar(norm)[3]
+    run(["ffmpeg", "-y", "-v", "error", "-i", ab, "-i", norm, "-filter_complex",
+         f"[1:v]trim=start={T},setpts=PTS-STARTPTS[r];[0:v][r]concat=n=2:v=1:a=0[v]", "-map", "[v]"] + (["-map", "1:a", "-c:a", "copy"] if tem_audio else []) +
+        ["-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p", junto])
+    for f in (norm, ab):
+        if os.path.exists(f):
+            os.remove(f)
+    return junto
+
+
+def editar_video(orig, spec, saida, dur, com_fala, maximo=45, palavras=None, abertura=True):
     dur_out = min(dur, maximo)
+    pre = None
+    if abertura and spec.get("titulo") and dur_out >= 6:
+        try:
+            pre = video_com_abertura(orig, spec["titulo"], dur_out, saida)
+            if pre and pre.endswith(".j.mp4"):
+                orig = pre
+                spec = dict(spec, sem_titulo=True)
+        except Exception as e:
+            log("aviso abertura:", e)
     ov = saida + ".ov.png"
     marca = saida + ".marca.png"
     camada_texto(spec).save(ov)
@@ -620,7 +746,7 @@ def editar_video(orig, spec, saida, dur, com_fala, maximo=45, palavras=None):
     else:
         camada_texto({}, so_marca=True).save(marca)
     vf = (f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,fps=30,"
-          f"eq=brightness=0.03:contrast=1.04:saturation=1.05,unsharp=5:5:0.5[v0];"
+          + ("null[v0];" if spec.get("sem_titulo") else "eq=brightness=0.03:contrast=1.04:saturation=1.05,unsharp=5:5:0.5[v0];") +
           f"[1:v]format=rgba,fade=t=out:st={fade_txt:.1f}:d=0.8:alpha=1[t];"
           f"[2:v]format=rgba,fade=t=in:st={fade_txt + 0.6:.1f}:d=0.8:alpha=1[m];"
           f"[v0][t]overlay=0:0[v1];[v1][m]overlay=0:0[v]")
@@ -643,8 +769,8 @@ def editar_video(orig, spec, saida, dur, com_fala, maximo=45, palavras=None):
     cmd += ["-t", f"{dur_out:.2f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", "30",
             "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", saida]
     run(cmd)
-    for f in (ov, marca, saida + ".ass", saida + ".sb.png"):
-        if os.path.exists(f):
+    for f in (ov, marca, saida + ".ass", saida + ".sb.png", pre):
+        if f and os.path.exists(f):
             os.remove(f)
 
 
