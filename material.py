@@ -228,8 +228,8 @@ def foto_cheia(caminho, faixa=0):
             a = np.asarray(m.convert("L")) > 110
             ys, xs = np.where(a.any(axis=1))[0], np.where(a.any(axis=0))[0]
             if len(ys) and len(xs):
-                y0 = max(0, ys[0] - int(0.05 * ih))
-                y1 = min(ih, ys[-1] + int(0.025 * ih))
+                y0 = max(0, ys[0] - int(0.03 * ih))
+                y1 = min(ih, ys[-1] + int(0.012 * ih))
                 x0 = max(0, xs[0] - int(0.06 * iw))
                 x1 = min(iw, xs[-1] + int(0.06 * iw))
         cw, ch = x1 - x0, y1 - y0
@@ -318,7 +318,7 @@ def b64(im, lado=768):
 # ---------------- edição ----------------
 def editar_foto(orig, spec, saida, posicao="base", estilo="noite"):
     if posicao == "faixa":
-        base = foto_cheia(orig, faixa=altura_texto(spec, estilo) + 150).convert("RGBA")
+        base = foto_cheia(orig, faixa=altura_texto(spec, estilo) + 115).convert("RGBA")
     else:
         base = foto_cheia(orig).convert("RGBA")
     Image.alpha_composite(base, camada_texto(spec, posicao=posicao, estilo=estilo)).convert("RGB").save(saida, quality=95)
