@@ -101,8 +101,35 @@ def espacado(d, cx, y, txt, font, fill, gap=6):
         x += d.textlength(c, font=font) + gap
 
 
-def camada_texto(spec, so_marca=False):
-    """PNG transparente 1080x1920: degradê no rodapé + textos legíveis (pesos médios, sombra suave)."""
+def nome_curto(nome):
+    """'Blusa Assimétrica Cetim' -> 'Blusa'; 'Calça off-white' -> 'Calça'."""
+    return (nome or "").split()[0].capitalize() if nome else ""
+
+
+def linhas_preco(pecas):
+    """Preço é sempre POR PEÇA: uma linha para cada peça, com nome curto quando houver mais de uma."""
+    out = []
+    for p in pecas[:3]:
+        v = f"de {brl(p['preco'])} por {brl(p['promo'])}" if p.get("promo") else brl(p["preco"])
+        tam = " ".join(p.get("tamanhos") or [])
+        txt = (f"{nome_curto(p.get('nome'))}  {v}" if len(pecas) > 1 else v) + (f"  ·  {tam}" if tam else "")
+        out.append(txt)
+    return out
+
+
+ALTURA_LINHA = {"selo": 54, "titulo": 104, "preco": 62, "linha": 58, "chamada": 58}
+
+
+def altura_texto(spec):
+    pecas = spec.get("pecas") or []
+    n = sum([54 if spec.get("selo") else 0, 104 if (spec.get("titulo") or pecas) else 0,
+             62 * len(linhas_preco(pecas)) if pecas else (58 if spec.get("linha") else 0), 58 if spec.get("chamada") else 0])
+    return n + 86
+
+
+def camada_texto(spec, so_marca=False, posicao="base"):
+    """PNG transparente 1080x1920 com degradê só na faixa do texto e textos legíveis.
+    posicao: 'base' (rodapé), 'topo' (alto da tela) ou 'faixa' (rodapé sobre a faixa livre abaixo da foto)."""
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     linhas = []
     pecas = spec.get("pecas") or []
@@ -113,21 +140,22 @@ def camada_texto(spec, so_marca=False):
         if titulo:
             linhas.append(("titulo", titulo[:34]))
         if pecas:
-            p = pecas[0]
-            linhas.append(("preco", (f"de {brl(p['preco'])} por {brl(p['promo'])}" if p.get("promo") else brl(p["preco"]))
-                           + (f"  ·  {' '.join(p.get('tamanhos') or [])}" if p.get("tamanhos") else "")))
+            for t in linhas_preco(pecas):
+                linhas.append(("preco", t))
         elif spec.get("linha"):
             linhas.append(("linha", spec["linha"][:48]))
         if spec.get("chamada"):
             linhas.append(("chamada", spec["chamada"][:40]))
-    altura = {"selo": 58, "titulo": 120, "preco": 70, "linha": 60, "chamada": 62}
-    total = sum(altura[k] for k, _ in linhas) + 70
-    topo = H - total - 150
-    # degradê só na faixa do texto (não escurece a peça)
+    altura = ALTURA_LINHA
+    total = sum(altura[k] for k, _ in linhas) + 86
+    topo = 150 if posicao == "topo" else H - total - 110
     g = Image.new("L", (1, H))
     for y in range(H):
-        t = max(0, (y - (topo - 320)) / (H - (topo - 320)))
-        g.putpixel((0, y), int(215 * (t ** 1.1)))
+        if posicao == "topo":
+            t = max(0, ((topo + total + 260) - y) / (topo + total + 260))
+        else:
+            t = max(0, (y - (topo - 280)) / (H - (topo - 280)))
+        g.putpixel((0, y), int(200 * (t ** 1.15)))
     sombra = Image.new("RGBA", (W, H), (10, 8, 8, 255))
     sombra.putalpha(g.resize((W, H)))
     img = Image.alpha_composite(img, sombra)
@@ -136,28 +164,45 @@ def camada_texto(spec, so_marca=False):
     y = topo
     for k, t in linhas:
         if k == "selo":
-            espacado(d, W / 2, y, t, inter(26, "SemiBold"), (255, 255, 255, 255), gap=7)
+            espacado(d, W / 2, y, t, inter(25, "SemiBold"), (255, 255, 255, 255), gap=7)
         elif k == "titulo":
-            d.text((W / 2, y), t, font=serif(74 if len(t) <= 22 else 60, "Medium"), fill=(255, 255, 255, 255), anchor="ma")
+            d.text((W / 2, y), t, font=serif(66 if len(t) <= 22 else 54, "Medium"), fill=(255, 255, 255, 255), anchor="ma")
         elif k == "preco":
-            d.text((W / 2, y), t, font=inter(44, "Medium"), fill=(255, 255, 255, 255), anchor="ma")
+            d.text((W / 2, y), t, font=inter(40, "Medium"), fill=(255, 255, 255, 255), anchor="ma")
         elif k == "linha":
-            d.text((W / 2, y), t, font=inter(36, "Regular"), fill=(245, 245, 245, 255), anchor="ma")
+            d.text((W / 2, y), t, font=inter(34, "Regular"), fill=(245, 245, 245, 255), anchor="ma")
         elif k == "chamada":
-            d.text((W / 2, y + 6), t, font=inter(34, "Medium"), fill=(255, 255, 255, 255), anchor="ma")
+            d.text((W / 2, y + 4), t, font=inter(32, "Medium"), fill=(255, 255, 255, 255), anchor="ma")
         y += altura[k]
-    d.line((W / 2 - 44, y + 22, W / 2 + 44, y + 22), fill=(255, 255, 255, 230), width=2)
-    espacado(d, W / 2, y + 40, "DEMATÉ STORE", serif(34, "SemiBold"), (255, 255, 255, 255), gap=9)
+    if posicao == "topo":
+        # marca discreta no rodapé
+        espacado(d, W / 2, H - 120, "DEMATÉ STORE", serif(30, "SemiBold"), (255, 255, 255, 235), gap=9)
+    else:
+        d.line((W / 2 - 40, y + 18, W / 2 + 40, y + 18), fill=(255, 255, 255, 230), width=2)
+        espacado(d, W / 2, y + 34, "DEMATÉ STORE", serif(31, "SemiBold"), (255, 255, 255, 255), gap=9)
     som = txt.filter(ImageFilter.GaussianBlur(3))
     som2 = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    som2.putalpha(som.getchannel("A").point(lambda a: int(a * 0.55)))
+    som2.putalpha(som.getchannel("A").point(lambda a: int(a * 0.6)))
     img = Image.alpha_composite(img, som2)
     return Image.alpha_composite(img, txt)
 
 
-def foto_cheia(caminho):
+def foto_cheia(caminho, faixa=0):
+    """Foto ocupando o story; com faixa>0 a foto sobe e deixa um rodapé livre (fundo desfocado da própria foto) para o texto."""
     im = ImageOps.exif_transpose(Image.open(caminho)).convert("RGB")
     r_im, r_tela = im.width / im.height, W / H
+    if faixa:
+        esc = max(W / im.width, H / im.height)
+        bg = im.resize((round(im.width * esc), round(im.height * esc))).crop((0, 0, W, H)).filter(ImageFilter.GaussianBlur(45))
+        alt = H - faixa - 70
+        esc = min(W / im.width, alt / im.height)
+        fg = im.resize((round(im.width * esc), round(im.height * esc)), Image.LANCZOS)
+        # sombra suave sob a foto, para ela "flutuar" com acabamento
+        sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(sh).rectangle(((W - fg.width) // 2 + 6, 48 + 14, (W + fg.width) // 2 + 6, 48 + fg.height + 14), fill=(0, 0, 0, 120))
+        bg = Image.alpha_composite(bg.convert("RGBA"), sh.filter(ImageFilter.GaussianBlur(22))).convert("RGB")
+        bg.paste(fg, ((W - fg.width) // 2, 48))
+        return bg
     if abs(r_im - r_tela) / r_tela < 0.12:
         return ImageOps.fit(im, (W, H), Image.LANCZOS, centering=(0.5, 0.42))
     esc = max(W / im.width, H / im.height)
@@ -216,9 +261,12 @@ def b64(im, lado=768):
 
 
 # ---------------- edição ----------------
-def editar_foto(orig, spec, saida):
-    base = foto_cheia(orig).convert("RGBA")
-    Image.alpha_composite(base, camada_texto(spec)).convert("RGB").save(saida, quality=94)
+def editar_foto(orig, spec, saida, posicao="base"):
+    if posicao == "faixa":
+        base = foto_cheia(orig, faixa=altura_texto(spec) + 110 + 40).convert("RGBA")
+    else:
+        base = foto_cheia(orig).convert("RGBA")
+    Image.alpha_composite(base, camada_texto(spec, posicao=posicao)).convert("RGB").save(saida, quality=95)
 
 
 def trilha():
@@ -443,9 +491,9 @@ def processar(info, reg):
     spec = {k: a.get(k) for k in ("selo", "titulo", "linha", "chamada")}
     spec["pecas"] = a.get("pecas") or []
     nov = a.get("novidade") or {}
-    if not spec["pecas"] and nov.get("nome") and nov.get("preco_novidade"):
-        # peça nova que ainda não está no site: preço da fala dela (ou da resposta)
-        spec["pecas"] = [{"id": None, "nome": nov["nome"], "preco": float(nov["preco_novidade"]), "promo": None, "tamanhos": nov.get("tamanhos") or []}]
+    if nov.get("nome") and nov.get("preco_novidade"):
+        # peça nova que ainda não está no site: preço da fala dela (ou da resposta), junto das peças do site
+        spec["pecas"] = spec["pecas"] + [{"id": None, "nome": nov["nome"], "preco": float(nov["preco_novidade"]), "promo": None, "tamanhos": nov.get("tamanhos") or []}]
     produtos = [{"id": p["id"], "preco": p["preco"], "promo": p.get("promo")} for p in spec["pecas"] if p.get("id")]
     nome = info["id"]
     agendados = []
@@ -466,7 +514,21 @@ def processar(info, reg):
         agendados.append(("story", t))
     else:
         out = os.path.join(MIDIA, nome + "_story.jpg")
-        editar_foto(orig, spec, out)
+        posicoes = [a.get("posicao_texto") if a.get("posicao_texto") in ("base", "topo", "faixa") else "base"]
+        posicoes += [p for p in ("faixa", "topo", "base") if p not in posicoes]
+        aprovado, problemas = False, ""
+        for pos in posicoes:
+            editar_foto(orig, spec, out, pos)
+            rv = revisar(out, spec)
+            if rv.get("ok"):
+                aprovado = True
+                break
+            problemas = rv.get("problemas") or "não passou na revisão"
+            log("REVISAO", info["id"], pos, problemas)
+            if rv.get("foto_ruim"):
+                break
+        if not aprovado:
+            return recusar(info, r, reg, f"não ficou no padrão para postar ({problemas})")
         t = agendar({"tipo": "story", "imagem": URL_MIDIA + os.path.basename(out), "produtos": produtos, "origem": info["id"]})
         agendados.append(("story", t))
     r["agendados"] = [(k, t.isoformat() if t else None) for k, t in agendados]
@@ -475,6 +537,16 @@ def processar(info, reg):
     quando = ", ".join(f"{k} {t:%d/%m %H:%M}" for k, t in agendados if t) or "sem horário livre nos próximos dias"
     api("marcar", {"id": info["id"], "status": "agendado", "resultado": f"{spec.get('titulo') or 'Post'}: {quando}"})
     log("OK", info["id"], quando)
+
+
+def revisar(caminho, spec):
+    """Confere a arte pronta como um diretor de arte: corte, enquadramento, texto tapando peça/rosto, nitidez, preço por peça."""
+    try:
+        return api("revisar", {"imagem": b64(Image.open(caminho).convert("RGB"), 1080),
+                               "pecas": [{"nome": p.get("nome"), "preco": p.get("preco"), "tamanhos": p.get("tamanhos")} for p in spec.get("pecas") or []]}, timeout=120)
+    except Exception as e:
+        # sem revisão não posta: erro volta para a fila e tenta de novo
+        raise RuntimeError("revisão indisponível: " + str(e)[:150])
 
 
 def recusar(info, r, reg, motivo):
