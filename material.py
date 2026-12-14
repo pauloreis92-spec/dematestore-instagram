@@ -269,7 +269,12 @@ def horarios_ocupados(dia):
     return sorted(out)
 
 
-def proximo_horario(prioridade=False):
+# horários nobres do perfil: o material do dia é espalhado por eles (não sai tudo de uma vez)
+GRADE = ["09:00", "10:30", "12:00", "13:15", "14:30", "16:00", "17:30", "18:45", "19:45", "20:45", "21:40"]
+GRADE_REEL = ["12:00", "19:45", "18:45", "21:40"]
+
+
+def proximo_horario(prioridade=False, reel=False):
     agora = datetime.now(BRT)
     for k in range(0, 4):
         dia = (agora + timedelta(days=k)).date()
@@ -277,7 +282,13 @@ def proximo_horario(prioridade=False):
         auto = len([x for x in ler(os.path.join(EXTRA, f"{dia}.json"), [])])
         if auto + len(ler(os.path.join(REPO, "fila", f"{dia}.json"), [])) >= 12 and not prioridade:
             continue
-        ini = datetime.combine(dia, datetime.min.time(), BRT).replace(hour=8)
+        base = datetime.combine(dia, datetime.min.time(), BRT)
+        for hm in (GRADE_REEL if reel else []) + GRADE:
+            h_, m_ = map(int, hm.split(":"))
+            t = base.replace(hour=h_, minute=m_)
+            if t >= agora + timedelta(minutes=12) and all(abs((t - o).total_seconds()) >= 40 * 60 for o in ocup):
+                return t
+        ini = base.replace(hour=8)
         fim = ini.replace(hour=22)
         t = max(ini, agora + timedelta(minutes=12))
         t = t.replace(minute=(t.minute // 5) * 5, second=0, microsecond=0)
@@ -289,7 +300,7 @@ def proximo_horario(prioridade=False):
 
 
 def agendar(item, prioridade=False):
-    t = proximo_horario(prioridade)
+    t = proximo_horario(prioridade, reel=item.get("tipo") == "reel")
     if not t:
         return None
     item["quando"] = t.isoformat(timespec="minutes")
