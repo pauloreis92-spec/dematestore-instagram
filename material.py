@@ -982,14 +982,19 @@ def processar(info, reg):
         com_fala = len(fala.split()) >= 6
         if a.get("formato") == "reel" and com_fala and dur >= 8:
             out = os.path.join(MIDIA, nome + "_reel.mp4")
-            editar_video(orig, spec, out, dur, True, maximo=90, palavras=palavras)
+            ok_v, prob = video_aprovado(orig, spec, out, dur, True, 90, palavras, info["id"])
+            if not ok_v:
+                return recusar(info, r, reg, f"não ficou no padrão para postar ({prob})", avisar=False)
             capa = os.path.join(MIDIA, nome + "_capa.jpg")
             capa_de(out, capa, spec)
             t = agendar({"tipo": "reel", "video": URL_MIDIA + os.path.basename(out), "capa": URL_MIDIA + os.path.basename(capa),
                          "legenda": a.get("legenda", ""), "produtos": produtos, "origem": info["id"]})
             agendados.append(("reel", t))
         out = os.path.join(MIDIA, nome + "_story.mp4")
-        editar_video(orig, spec, out, dur, com_fala, maximo=45, palavras=palavras)
+        ok_v, prob = video_aprovado(orig, spec, out, dur, com_fala, 45, palavras, info["id"])
+        if not ok_v:
+            desagendar(info["id"])
+            return recusar(info, r, reg, f"não ficou no padrão para postar ({prob})", avisar=False)
         t = agendar({"tipo": "story", "video": URL_MIDIA + os.path.basename(out), "produtos": produtos, "origem": info["id"]})
         agendados.append(("story", t))
     else:
@@ -1068,10 +1073,37 @@ def repetido_de(mid, r, reg):
     return None
 
 
-def revisar(caminho, spec):
+def revisar_video(video, spec):
+    """Confere quadros do vídeo pronto (abertura, troca para a legenda e meio): nada sobreposto, nada embolado."""
+    dur = sondar(video)[0]
+    for t in sorted({1.4, min(dur - 0.4, 4.6), max(1.0, dur * 0.55)}):
+        q = video + f".q{t:.1f}.jpg"
+        run(["ffmpeg", "-y", "-v", "error", "-ss", f"{t:.2f}", "-i", video, "-frames:v", "1", "-q:v", "2", q])
+        try:
+            rv = revisar(q, spec, video=True)
+        finally:
+            if os.path.exists(q):
+                os.remove(q)
+        if not rv.get("ok"):
+            return rv
+    return {"ok": True}
+
+
+def video_aprovado(orig, spec, out, dur, com_fala, maximo, palavras, mid):
+    """Edita e confere; se o revisor reprovar, tenta sem a abertura especial; se ainda reprovar, não posta."""
+    for abertura in (True, False):
+        editar_video(orig, spec, out, dur, com_fala, maximo=maximo, palavras=palavras, abertura=abertura)
+        rv = revisar_video(out, spec)
+        if rv.get("ok"):
+            return True, ""
+        log("REVISAO VIDEO", mid, "abertura" if abertura else "simples", rv.get("problemas"))
+    return False, rv.get("problemas") or "vídeo não passou na revisão"
+
+
+def revisar(caminho, spec, video=False):
     """Confere a arte pronta como um diretor de arte: corte, enquadramento, texto tapando peça/rosto, nitidez, preço por peça."""
     try:
-        return api("revisar", {"imagem": b64(Image.open(caminho).convert("RGB"), 1080),
+        return api("revisar", {"imagem": b64(Image.open(caminho).convert("RGB"), 1080), "video": video,
                                "pecas": [{"nome": p.get("nome"), "preco": p.get("preco"), "promo": p.get("promo"), "tamanhos": p.get("tamanhos")} for p in spec.get("pecas") or []]}, timeout=120)
     except Exception as e:
         # sem revisão não posta: erro volta para a fila e tenta de novo
@@ -1250,7 +1282,10 @@ def criar_serie(pid, mids, reg):
         spec2.update({"selo": f"LOOK {k} DE {n}", "titulo": titulo, "chamada": spec2.get("chamada") or "Chame no direct"})
         if r.get("tipo") == "video":
             out = os.path.join(MIDIA, mid + "_serie.mp4")
-            editar_video(r["orig"], spec2, out, sondar(r["orig"])[0], len((r.get("fala_txt") or "").split()) >= 6, maximo=45, palavras=r.get("palavras"))
+            ok_v, prob = video_aprovado(r["orig"], spec2, out, sondar(r["orig"])[0], len((r.get("fala_txt") or "").split()) >= 6, 45, r.get("palavras"), mid)
+            if not ok_v:
+                log("SERIE look sem vídeo aprovado", mid, prob)
+                return False
         else:
             out = os.path.join(MIDIA, mid + "_serie.jpg")
             ok, prob = arte_foto(r["orig"], spec2, {"pes_visiveis": r.get("pes"), "corpo": r.get("corpo")}, r, out, r.get("estilo") or "noite", mid)
