@@ -529,27 +529,32 @@ def _t(seg):
     return f"{int(h)}:{int(m):02d}:{s_:05.2f}"
 
 
-def legenda_ass(palavras, saida, ate):
+def legenda_ass(palavras, saida, ate, inicio=0.0):
     """Legenda calma e legível: a frase aparece inteira (até 2 linhas curtas), fica parada no mesmo lugar
     (terço de baixo, acima da marca e fora dos botões do Instagram) e só troca quando a próxima frase começa.
     Cada frase fica pelo menos 1,6 s na tela; frases curtas demais juntam com a seguinte. Nada pula nem cresce."""
-    ps = [p for p in (palavras or []) if p.get("p", "").strip() and p.get("i", 0) < ate]
+    ps = [p for p in (palavras or []) if p.get("p", "").strip() and inicio <= p.get("i", 0) < ate]
     if not ps:
         return None
     grupos, atual = [], []
     for p in ps:
         letras = sum(len(q["p"].strip()) + 1 for q in atual) + len(p["p"].strip())
-        fim_frase = atual and atual[-1]["p"].strip()[-1:] in ".!?"
-        if atual and (letras > 44 or p["i"] - atual[-1]["f"] > 0.9 or (fim_frase and len(atual) >= 3)):
+        fim_frase = atual and atual[-1]["p"].strip()[-1:] in ".!?,"
+        if atual and (letras > 30 or p["i"] - atual[-1]["f"] > 0.9 or (fim_frase and len(atual) >= 2)):
             grupos.append(atual)
             atual = []
         atual.append(p)
     if atual:
         grupos.append(atual)
+    # linha não termina em palavra pequena ("e", "de", "com"...): ela passa para a linha seguinte
+    PEQ = {"e", "a", "o", "as", "os", "de", "da", "do", "das", "dos", "com", "para", "que", "um", "uma", "em", "no", "na", "por", "ou", "se", "meu", "minha"}
+    for i in range(len(grupos) - 1):
+        while len(grupos[i]) > 1 and grupos[i][-1]["p"].strip().lower() in PEQ:
+            grupos[i + 1].insert(0, grupos[i].pop())
     # junta frase curta (menos de 1,6 s) com a próxima, se couber
     juntos = []
     for g in grupos:
-        if juntos and juntos[-1][-1]["p"].strip()[-1:] not in ".!?" and (juntos[-1][-1]["f"] - juntos[-1][0]["i"] < 1.6) and sum(len(q["p"].strip()) + 1 for q in juntos[-1] + g) <= 52:
+        if juntos and juntos[-1][-1]["p"].strip()[-1:] not in ".!?" and (juntos[-1][-1]["f"] - juntos[-1][0]["i"] < 1.6) and sum(len(q["p"].strip()) + 1 for q in juntos[-1] + g) <= 32:
             juntos[-1] = juntos[-1] + g
         else:
             juntos.append(g)
@@ -557,14 +562,11 @@ def legenda_ass(palavras, saida, ate):
     for gi, g in enumerate(juntos):
         ini = g[0]["i"]
         prox = juntos[gi + 1][0]["i"] if gi + 1 < len(juntos) else ate
-        fim = min(max(g[-1]["f"] + 0.6, ini + 1.6), prox, ate)
+        fim = min(max(g[-1]["f"] + 0.5, ini + 1.3), prox, ate)
         if fim <= ini:
             continue
         palavras_g = [q["p"].strip() for q in g]
         texto = " ".join(palavras_g)
-        if len(texto) > 26:  # quebra em 2 linhas equilibradas
-            melhor = min(range(1, len(palavras_g)), key=lambda k: abs(len(" ".join(palavras_g[:k])) - len(" ".join(palavras_g[k:]))))
-            texto = " ".join(palavras_g[:melhor]) + "\\N" + " ".join(palavras_g[melhor:])
         linhas.append(f"Dialogue: 0,{_t(ini)},{_t(fim)},Fala,,0,0,0,,{{\\fad(150,120)}}{texto}")
     cab = f"""[Script Info]
 ScriptType: v4.00+
@@ -574,7 +576,7 @@ WrapStyle: 2
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Fala,Inter Medium,54,&H00FFFFFF,&H00FFFFFF,&H50000000,&H96000000,0,0,0,0,100,100,0.3,0,1,1.4,2.2,2,80,80,470,1
+Style: Fala,Inter Medium,46,&H00FFFFFF,&H00FFFFFF,&H50000000,&H96000000,0,0,0,0,100,100,0.3,0,1,1.2,2,2,70,70,330,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -583,11 +585,23 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return saida
 
 
+def marca_topo():
+    """Marca pequena e discreta no alto do vídeo (nos vídeos falados o rodapé fica só para a legenda)."""
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    txt = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    espacado(ImageDraw.Draw(txt), W / 2, 96, "DemateStore", serif(30, "SemiBold"), (255, 255, 255, 215), gap=1)
+    som = txt.filter(ImageFilter.GaussianBlur(3))
+    s2 = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    s2.putalpha(som.getchannel("A").point(lambda a: int(a * 0.55)))
+    return Image.alpha_composite(Image.alpha_composite(img, s2), txt)
+
+
 def sombra_baixo(saida):
     """Escurece de leve só a parte de baixo (atrás da legenda e da marca), para ler bem em roupa ou fundo claro."""
     import numpy as np
     y = np.arange(H, dtype=np.float32) / H
-    a = np.clip((y - 0.55) / 0.17, 0, 1) ** 1.4 * 115 + np.clip((y - 0.72) / 0.28, 0, 1) * 60
+    a = np.clip((y - 0.62) / 0.16, 0, 1) ** 1.4 * 120 + np.clip((y - 0.78) / 0.22, 0, 1) * 50
     arr = np.zeros((H, W, 4), dtype=np.uint8)
     arr[:, :, 3] = a.astype(np.uint8)[:, None]
     Image.fromarray(arr, "RGBA").save(saida)
@@ -599,14 +613,18 @@ def editar_video(orig, spec, saida, dur, com_fala, maximo=45, palavras=None):
     ov = saida + ".ov.png"
     marca = saida + ".marca.png"
     camada_texto(spec).save(ov)
-    camada_texto({}, so_marca=True).save(marca)
     fade_txt = max(4.0, min(7.0, dur_out * 0.45))
+    if com_fala and palavras:
+        fade_txt = 3.6
+        marca_topo().save(marca)
+    else:
+        camada_texto({}, so_marca=True).save(marca)
     vf = (f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,fps=30,"
           f"eq=brightness=0.03:contrast=1.04:saturation=1.05,unsharp=5:5:0.5[v0];"
           f"[1:v]format=rgba,fade=t=out:st={fade_txt:.1f}:d=0.8:alpha=1[t];"
           f"[2:v]format=rgba,fade=t=in:st={fade_txt + 0.6:.1f}:d=0.8:alpha=1[m];"
           f"[v0][t]overlay=0:0[v1];[v1][m]overlay=0:0[v]")
-    ass = legenda_ass(palavras, saida + ".ass", dur_out) if com_fala else None
+    ass = legenda_ass(palavras, saida + ".ass", dur_out, inicio=fade_txt + 0.3) if com_fala else None
     extra = []
     if ass:
         fontes = FONTES.replace("\\", "/").replace(":", "\\:")
@@ -766,6 +784,15 @@ def processar(info, reg):
     r = reg[info["id"]]
     r.update({"tipo": "video" if video else "foto", "nota": info.get("nota", "")})
     r["mini"] = miniatura(orig, video, info["id"])
+    # material repetido (ela mandou de novo o mesmo arquivo, com outro nome): não posta duas vezes
+    try:
+        r["hash"] = impressao_visual(orig, video)
+        igual = repetido_de(info["id"], r, reg)
+        if igual:
+            r["repetido"] = igual
+            return recusar(info, r, reg, "repetido: é o mesmo material que já tinha chegado, não vou postar duas vezes", avisar=False)
+    except Exception as e:
+        log("aviso hash:", e)
     if video:
         dur, w, h, tem_audio = sondar(orig)
         if min(w, h) < 700:
@@ -787,6 +814,7 @@ def processar(info, reg):
                 os.remove(mp3)
         a = api("analisar", {"tipo": "video", "imagens": [b64(q) for q in qs], "fala": fala, "nota": info.get("nota", ""), "resposta": info.get("resposta", "")}, timeout=180)
     else:
+        fala, palavras = "", []
         ok, motivo = qualidade_foto(orig)
         if not ok:
             return recusar(info, r, reg, motivo)
@@ -815,6 +843,8 @@ def processar(info, reg):
         spec["pecas"] = spec["pecas"] + [{"id": None, "nome": nov["nome"], "preco": float(nov["preco_novidade"]), "promo": None, "tamanhos": nov.get("tamanhos") or []}]
     produtos = [{"id": p["id"], "preco": p["preco"], "promo": p.get("promo")} for p in spec["pecas"] if p.get("id")]
     nome = info["id"]
+    r.update({"spec": spec, "produtos": produtos, "fala_txt": fala if video else "", "palavras": palavras if video else [],
+              "pes": bool(a.get("pes_visiveis")), "corpo": a.get("corpo"), "processado": time.time()})
     agendados = []
     if video:
         dur = sondar(orig)[0]
@@ -833,27 +863,9 @@ def processar(info, reg):
         agendados.append(("story", t))
     else:
         out = os.path.join(MIDIA, nome + "_story.jpg")
-        posicoes = []
-        posicoes += [("tela", None), "faixa", "faixa_noite"]
-        aprovado, problemas = False, ""
         estilo = escolher_estilo()
         r["estilo"] = estilo
-        for pos in posicoes:
-            if isinstance(pos, tuple):
-                if not tela_cheia(orig, spec, out, estilo, pes=bool(a.get("pes_visiveis")), corpo=a.get("corpo")):
-                    continue
-                r["modelo"] = "tela"
-            else:
-                editar_foto(orig, spec, out, "faixa", "noite" if pos == "faixa_noite" else estilo)
-                r["modelo"] = pos
-            rv = revisar(out, spec)
-            if rv.get("ok"):
-                aprovado = True
-                break
-            problemas = rv.get("problemas") or "não passou na revisão"
-            log("REVISAO", info["id"], str(pos)[:60], problemas)
-            if rv.get("foto_ruim"):
-                break
+        aprovado, problemas = arte_foto(orig, spec, a, r, out, estilo, info["id"])
         if not aprovado:
             # problema de arte/preço (não da foto dela): não incomoda a Joseane, fica para revisão
             return recusar(info, r, reg, f"não ficou no padrão para postar ({problemas})", avisar=False)
@@ -866,6 +878,63 @@ def processar(info, reg):
     api("marcar", {"id": info["id"], "status": "agendado", "resultado": f"{spec.get('titulo') or 'Post'}: {quando}", "mini": r.get("mini"),
                    "previa": (URL_MIDIA + nome + "_story.jpg") if not video else r.get("mini"), "quando": next((t.isoformat() for k, t in agendados if t), None)})
     log("OK", info["id"], quando)
+
+
+def arte_foto(orig, spec, a, r, out, estilo, mid=""):
+    """Tenta os modelos (tela cheia, faixa, faixa escura) até um passar na revisão do diretor de arte."""
+    problemas = ""
+    for pos in [("tela", None), "faixa", "faixa_noite"]:
+        if isinstance(pos, tuple):
+            if not tela_cheia(orig, spec, out, estilo, pes=bool(a.get("pes_visiveis")), corpo=a.get("corpo")):
+                continue
+            r["modelo"] = "tela"
+        else:
+            editar_foto(orig, spec, out, "faixa", "noite" if pos == "faixa_noite" else estilo)
+            r["modelo"] = pos
+        rv = revisar(out, spec)
+        if rv.get("ok"):
+            return True, ""
+        problemas = rv.get("problemas") or "não passou na revisão"
+        log("REVISAO", mid, str(pos)[:60], problemas)
+        if rv.get("foto_ruim"):
+            break
+    return False, problemas
+
+
+# ---------------- material repetido ----------------
+def impressao_visual(orig, video):
+    """dHash 16x16 da foto (ou do quadro de 1 s do vídeo): mesmo material com outro nome dá quase o mesmo número."""
+    if video:
+        b = subprocess.run(["ffmpeg", "-v", "error", "-ss", "1", "-i", orig, "-frames:v", "1", "-vf", "scale=320:-2", "-f", "image2", "-c:v", "mjpeg", "-"], capture_output=True).stdout
+        im = Image.open(io.BytesIO(b))
+    else:
+        im = ImageOps.exif_transpose(Image.open(orig))
+    g = im.convert("L").resize((17, 16), Image.LANCZOS)
+    px = list(g.getdata())
+    bits = 0
+    for y in range(16):
+        for x in range(16):
+            bits = (bits << 1) | (1 if px[y * 17 + x] > px[y * 17 + x + 1] else 0)
+    return f"{bits:064x}"
+
+
+def repetido_de(mid, r, reg):
+    if not r.get("hash"):
+        return None
+    h = int(r["hash"], 16)
+    for oid, o in reg.items():
+        if oid != mid and not o.get("hash") and o.get("orig") and os.path.exists(o["orig"]) and o.get("tipo"):
+            try:
+                o["hash"] = impressao_visual(o["orig"], o["tipo"] == "video")
+            except Exception:
+                pass
+        if oid == mid or not o.get("hash") or o.get("tipo") != r.get("tipo") or o.get("repetido") or o.get("em", 0) > r.get("em", 0):
+            continue
+        if time.time() - o.get("em", 0) > 14 * 86400:
+            continue
+        if bin(h ^ int(o["hash"], 16)).count("1") <= 18:
+            return oid
+    return None
 
 
 def revisar(caminho, spec):
@@ -885,6 +954,246 @@ def recusar(info, r, reg, motivo, avisar=True):
     if avisar:
         api("avisar", {"texto": f"Alice aqui. Não postei um material que você mandou ({info.get('nome', 'arquivo')}): {motivo}. Se puder, grava de novo que eu edito e posto."})
     log("RECUSADO", info["id"], motivo)
+
+
+# ---------------- série: mesma peça em vários looks ----------------
+NUM = {2: "dois", 3: "três", 4: "quatro", 5: "cinco"}
+
+
+def _opcoes(n):
+    return ", ".join(str(i) for i in range(1, n)) + f" ou {n}"
+
+
+def _quadro(r, w, h):
+    if r.get("tipo") == "video":
+        b = subprocess.run(["ffmpeg", "-v", "error", "-ss", "1.5", "-i", r["orig"], "-frames:v", "1", "-f", "image2", "-c:v", "mjpeg", "-"], capture_output=True).stdout
+        im = Image.open(io.BytesIO(b)).convert("RGB")
+    else:
+        im = ImageOps.exif_transpose(Image.open(r["orig"])).convert("RGB")
+    return ImageOps.fit(im, (int(w), int(h)), Image.LANCZOS, centering=(0.5, 0.4))
+
+
+def fazer_colagem(membros, reg, prot, titulo, saida):
+    """Story final da série: os looks lado a lado, numerados, com a pergunta 'Qual é mais você?'."""
+    n = len(membros)
+    CREME, ESCURO, SUAVE = (246, 240, 232), (34, 30, 27), (110, 98, 86)
+    img = Image.new("RGB", (W, H), CREME)
+    d = ImageDraw.Draw(img)
+    linhas_ = 1 if n <= 3 else 2
+    cols = -(-n // linhas_)
+    gap = 16
+    w = (1040 - (cols - 1) * gap) / cols
+    h = min(w * (2.05 if cols >= 3 else 1.75), 780 if linhas_ == 1 else 520)
+    precos = linhas_preco([prot])
+    bloco = 150 + linhas_ * (h + 64) + (linhas_ - 1) * gap + 30 + 62 * len(precos) + 80 + 70
+    y = max(90, (H - bloco) / 2 - 20)
+    espacado(d, W / 2, y, titulo.upper()[:34], inter(26, "SemiBold"), (128, 96, 52), gap=7)
+    d.text((W / 2, y + 52), "Qual é mais você?", font=serif(76, "Medium"), fill=ESCURO, anchor="ma")
+    y0 = y + 170
+    for i, (k, mid, desc, _) in enumerate(membros):
+        li, ci = divmod(i, cols)
+        na_linha = min(cols, n - li * cols)
+        x = (W - (na_linha * w + (na_linha - 1) * gap)) / 2 + ci * (w + gap)
+        yy = y0 + li * (h + 64 + gap)
+        th = _quadro(reg[mid], w, h)
+        masc = Image.new("L", th.size, 0)
+        ImageDraw.Draw(masc).rounded_rectangle((0, 0, th.width - 1, th.height - 1), radius=22, fill=255)
+        img.paste(th, (int(x), int(yy)), masc)
+        d.text((x + w / 2, yy + h + 10), str(k), font=serif(44, "SemiBold"), fill=ESCURO, anchor="ma")
+    y = y0 + linhas_ * (h + 64) + (linhas_ - 1) * gap + 30
+    for t in precos:
+        d.text((W / 2, y), t, font=inter(40, "Medium"), fill=ESCURO, anchor="ma")
+        y += 62
+    d.text((W / 2, y + 4), f"Responde {_opcoes(n)} no direct", font=inter(34, "Regular"), fill=SUAVE, anchor="ma")
+    y += 80
+    d.line((W / 2 - 40, y, W / 2 + 40, y), fill=(128, 96, 52), width=2)
+    espacado(d, W / 2, y + 16, "DemateStore", serif(39, "SemiBold"), ESCURO, gap=1)
+    img.save(saida, quality=95)
+
+
+def _rotulo_reel(texto_topo, look, desc, saida):
+    img = Image.open(sombra_baixo(saida)).convert("RGBA")
+    txt = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(txt)
+    y = 1330
+    if texto_topo:
+        d.text((W / 2, y), texto_topo, font=serif(70 if len(texto_topo) <= 22 else 58, "Medium"), fill=(255, 255, 255, 255), anchor="ma")
+        y += 110
+    else:
+        y += 60
+    espacado(d, W / 2, y, look.upper(), inter(30, "SemiBold"), (255, 255, 255, 255), gap=8)
+    if desc:
+        d.text((W / 2, y + 58), desc[:40], font=inter(42, "Medium"), fill=(255, 255, 255, 255), anchor="ma")
+    som = txt.filter(ImageFilter.GaussianBlur(3))
+    s2 = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    s2.putalpha(som.getchannel("A").point(lambda a: int(a * 0.6)))
+    Image.alpha_composite(Image.alpha_composite(img, s2), txt).save(saida)
+    return saida
+
+
+def montar_reel(membros, reg, titulo, final_img, saida):
+    """Reel da série: cada look ~3 s (foto com zoom lento ou trecho do vídeo), rótulo 'Look 1', fecha na colagem."""
+    D, F = 3.4, 0.5
+    segs = []
+    tmp = os.path.join(MIDIA, "_tmp")
+    os.makedirs(tmp, exist_ok=True)
+    for i, (k, mid, desc, _) in enumerate(membros):
+        r = reg[mid]
+        rot = _rotulo_reel(titulo if i == 0 else "", f"Look {k}", desc, os.path.join(tmp, f"{mid}_rot.png"))
+        seg = os.path.join(tmp, f"{mid}_seg.mp4")
+        if r.get("tipo") == "video":
+            dur = sondar(r["orig"])[0]
+            st = max(0.0, min(dur * 0.3, dur - D - 0.1))
+            cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{st:.2f}", "-t", f"{D}", "-i", r["orig"], "-loop", "1", "-t", f"{D}", "-i", rot,
+                   "-filter_complex", f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,fps=30,eq=brightness=0.03:contrast=1.04:saturation=1.05[b];[b][1:v]overlay=0:0[v]"]
+        else:
+            base = os.path.join(tmp, f"{mid}_base.jpg")
+            foto_cheia(r["orig"]).save(base, quality=95)
+            fr = int(D * 30)
+            cmd = ["ffmpeg", "-y", "-v", "error", "-loop", "1", "-t", f"{D}", "-i", base, "-loop", "1", "-t", f"{D}", "-i", rot,
+                   "-filter_complex", f"[0:v]scale=1188:2112,zoompan=z='min(zoom+0.0007,1.07)':d={fr}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={W}x{H}:fps=30,setsar=1[b];[b][1:v]overlay=0:0[v]"]
+        run(cmd + ["-map", "[v]", "-an", "-t", f"{D}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-r", "30", seg])
+        segs.append(seg)
+    if final_img:
+        seg = os.path.join(tmp, "final_seg.mp4")
+        run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-t", f"{D + 0.6}", "-i", final_img, "-vf", f"scale={W}:{H},setsar=1,fps=30",
+             "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-r", "30", seg])
+        segs.append(seg)
+    durs = [D] * len(membros) + ([D + 0.6] if final_img else [])
+    total = sum(durs) - F * (len(segs) - 1)
+    ent = []
+    for sg in segs:
+        ent += ["-i", sg]
+    fc, ant, off = [], "[0:v]", 0.0
+    for i in range(1, len(segs)):
+        off += durs[i - 1] - F
+        fc.append(f"{ant}[{i}:v]xfade=transition=fade:duration={F}:offset={off:.2f}[x{i}]")
+        ant = f"[x{i}]"
+    fc.append(f"[{len(segs)}:a]volume=0.6,afade=t=in:d=0.5,afade=t=out:st={max(0, total - 1.4):.2f}:d=1.4[a]")
+    run(["ffmpeg", "-y", "-v", "error"] + ent + ["-stream_loop", "-1", "-i", trilha(), "-filter_complex", ";".join(fc),
+         "-map", ant, "-map", "[a]", "-t", f"{total:.2f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+         "-r", "30", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", saida])
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+def agendar_bloco(itens):
+    """Stories da série saem em sequência (2 min um do outro), para a cliente ver um atrás do outro."""
+    t = proximo_horario(prioridade=True)
+    if not t:
+        return None
+    arq = os.path.join(EXTRA, f"{t.date().isoformat()}.json")
+    lista = ler(arq, [])
+    for i, it in enumerate(itens):
+        it["quando"] = (t + timedelta(minutes=2 * i)).isoformat(timespec="minutes")
+        lista.append(it)
+    lista.sort(key=lambda x: x["quando"])
+    gravar(arq, lista)
+    return t
+
+
+def _ainda_vai_sair(r):
+    lim = datetime.now(BRT) + timedelta(minutes=10)
+    ts = [t for _, t in (r.get("agendados") or []) if t]
+    return bool(ts) and all(datetime.fromisoformat(t) > lim for t in ts)
+
+
+def criar_serie(pid, mids, reg):
+    rs = [reg[m] for m in mids]
+    prot = next(p for p in rs[0]["spec"]["pecas"] if p.get("id") == pid)
+    imgs = [b64(_quadro(r, 540, 960), 768) for r in rs]
+    dica = next((r.get("nota") for r in rs if r.get("nota")), "")
+    plano = api("serie", {"imagens": imgs, "protagonista": {"nome": prot.get("nome")}, "dica": dica}, timeout=180)
+    looks = [lk for lk in (plano.get("looks") or []) if isinstance(lk.get("melhor"), int) and 0 <= lk["melhor"] < len(mids)]
+    if not plano.get("serie") or len(looks) < 2:
+        log("SERIE não", pid, json.dumps(plano, ensure_ascii=False)[:200])
+        return False
+    looks = looks[:5]
+    n = len(looks)
+    titulo = corrigir_texto(plano.get("titulo") or f"Um look, {NUM.get(n, n)} jeitos")
+    sid = "serie-" + mids[0]
+    membros = []
+    for k, lk in enumerate(looks, 1):
+        mid = mids[lk["melhor"]]
+        r = reg[mid]
+        spec2 = dict(r["spec"])
+        spec2.update({"selo": f"LOOK {k} DE {n}", "titulo": titulo, "chamada": spec2.get("chamada") or "Chama no direct"})
+        if r.get("tipo") == "video":
+            out = os.path.join(MIDIA, mid + "_serie.mp4")
+            editar_video(r["orig"], spec2, out, sondar(r["orig"])[0], len((r.get("fala_txt") or "").split()) >= 6, maximo=45, palavras=r.get("palavras"))
+        else:
+            out = os.path.join(MIDIA, mid + "_serie.jpg")
+            ok, prob = arte_foto(r["orig"], spec2, {"pes_visiveis": r.get("pes"), "corpo": r.get("corpo")}, r, out, r.get("estilo") or "noite", mid)
+            if not ok:
+                log("SERIE look sem arte", mid, prob)
+                return False
+        membros.append((k, mid, corrigir_texto(lk.get("descricao") or ""), out))
+    final = os.path.join(MIDIA, sid + "_final.jpg")
+    fazer_colagem(membros, reg, prot, titulo, final)
+    rv = revisar(final, {"pecas": [prot]})
+    if not rv.get("ok"):
+        log("SERIE colagem reprovada", rv.get("problemas"))
+        final = None
+    reel = os.path.join(MIDIA, sid + "_reel.mp4")
+    montar_reel(membros, reg, titulo, final, reel)
+    capa = final or next((o for _, _, _, o in membros if o.endswith(".jpg")), None)
+    for _, mid, _, _ in membros:
+        desagendar(mid)
+    itens = []
+    for k, mid, _, out in membros:
+        it = {"tipo": "story", "produtos": reg[mid].get("produtos") or [], "origem": mid}
+        it["video" if out.endswith(".mp4") else "imagem"] = URL_MIDIA + os.path.basename(out)
+        itens.append(it)
+    prod_prot = [{"id": prot["id"], "preco": prot["preco"], "promo": prot.get("promo")}]
+    if final:
+        itens.append({"tipo": "story", "imagem": URL_MIDIA + os.path.basename(final), "produtos": prod_prot, "origem": sid})
+    t0 = agendar_bloco(itens)
+    legenda = (plano.get("legenda") or "").strip() + "\n\n" + linhas_preco([prot])[0].replace("  ", " ")
+    item_reel = {"tipo": "reel", "video": URL_MIDIA + os.path.basename(reel), "legenda": corrigir_texto(legenda), "produtos": prod_prot, "origem": sid}
+    if capa:
+        item_reel["capa"] = URL_MIDIA + os.path.basename(capa)
+    tr = agendar(item_reel)
+    for i, (k, mid, _, out) in enumerate(membros):
+        r = reg[mid]
+        tk = t0 + timedelta(minutes=2 * i) if t0 else None
+        r["serie"] = sid
+        r["agendados"] = [("story", tk.isoformat() if tk else None)]
+        txt = f"Série “{titulo}”, look {k} de {n}: stories {t0:%d/%m %H:%M}" + (f" + reel {tr:%H:%M}" if tr else "") if t0 else "sem horário livre"
+        api("marcar", {"id": mid, "status": "agendado", "resultado": txt, "mini": r.get("mini"),
+                       "previa": URL_MIDIA + os.path.basename(out) if out.endswith(".jpg") else r.get("mini"), "quando": tk.isoformat() if tk else None})
+    for m in mids:
+        reg[m].setdefault("serie_vista", sid)
+    log("SERIE OK", sid, titulo, n, t0, tr)
+    return True
+
+
+def montar_series(reg):
+    """Quando ela manda a mesma peça em vários looks (como pede a dica), vira série em vez de posts soltos."""
+    if any(r.get("pendente") and r.get("erros", 0) < 3 for r in reg.values()):
+        return  # ainda editando material novo: espera terminar
+    agora = time.time()
+    tentadas = set(ler(os.path.join(DATA, "series_tentadas.json"), []))
+    por_peca = {}
+    for mid, r in reg.items():
+        if (r.get("spec") and r.get("agendados") and not r.get("serie") and not r.get("repetido") and not r.get("recusado")
+                and agora - r.get("em", 0) < 10 * 3600 and r.get("orig") and os.path.exists(r["orig"]) and _ainda_vai_sair(r)):
+            for pid in {p["id"] for p in r["spec"].get("pecas") or [] if p.get("id")}:
+                por_peca.setdefault(pid, []).append(mid)
+    feitas = set()
+    for pid, mids in sorted(por_peca.items(), key=lambda kv: -len(kv[1])):
+        mids = sorted((m for m in mids if m not in feitas), key=lambda m: reg[m].get("em", 0))[:8]
+        if len(mids) < 2 or agora - max(reg[m].get("em", 0) for m in mids) < 12 * 60:
+            continue
+        chave = pid + ":" + ",".join(mids)
+        if chave in tentadas:
+            continue
+        tentadas.add(chave)
+        gravar(os.path.join(DATA, "series_tentadas.json"), sorted(tentadas))
+        try:
+            if criar_serie(pid, mids, reg):
+                feitas.update(mids)
+        except Exception as e:
+            log("ERRO série", pid, e)
+        gravar(os.path.join(DATA, "material.json"), reg)
 
 
 # ---------------- limpeza e teto de 20 GB ----------------
@@ -974,6 +1283,10 @@ def main():
                 except Exception:
                     pass
         gravar(os.path.join(DATA, "material.json"), reg)
+    try:
+        montar_series(reg)
+    except Exception as e:
+        log("aviso séries:", e)
     try:
         import metricas
         metricas.main(enviar=lambda rota, corpo: api(rota, corpo), ler_api=lambda rota: api(rota))
