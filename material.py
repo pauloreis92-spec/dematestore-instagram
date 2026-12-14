@@ -432,7 +432,7 @@ def processar(info, reg):
         r["pendente"] = False
         r["aguardando"] = True
         api("marcar", {"id": info["id"], "status": "duvida", "motivo": a["duvida"]})
-        api("avisar", {"texto": f"Alice aqui. Antes de postar um material seu fiquei com uma dúvida: {a['duvida']} Me responde no app, na aba Material."})
+        api("avisar", {"texto": f"Alice aqui. Antes de postar um material seu fiquei com uma dúvida: {a['duvida']} Pode me responder aqui mesmo, por texto ou áudio."})
         log("DUVIDA", info["id"], a["duvida"])
         return
     if a.get("fornecedor"):
