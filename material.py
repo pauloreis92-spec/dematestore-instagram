@@ -540,9 +540,10 @@ def processar(info, reg):
     r["pendente"] = False
     quando = ", ".join(f"{'Reel' if k == 'reel' else 'Story'} {t:%d/%m às %H:%M}" for k, t in agendados if t) or "sem horário livre nos próximos dias"
     conferir = bool(a.get("conferir")) and manual is None
+    obs = (a.get("obs") or "").split(". ")[0].strip()[:140] if conferir else ""
     api("marcar", {"id": mid, "status": "agendado", "resultado": quando, "mini": r.get("mini"), "previa": previa, "tipo_post": "video" if video else "foto",
                    "texto": texto, "legenda": legenda if any(k == "reel" for k, _ in agendados) else None,
-                   "conferir": conferir, "obs": a.get("obs") if conferir else "",
+                   "conferir": conferir, "obs": obs,
                    "quando": next((t.isoformat() for k, t in agendados if t), None)})
     log("OK", mid, quando, "(texto dela)" if manual is not None else "")
 
