@@ -775,6 +775,7 @@ def main():
         r = reg.get(info["id"])
         if info.get("status") == "respondido" and r and r.get("orig") and os.path.exists(r["orig"]):
             r.update({"info": info, "pendente": True, "erros": 0})
+            gravar(os.path.join(DATA, "material.json"), reg)   # salva antes de marcar: se cair no meio, não se perde
             api("marcar", {"id": info["id"], "status": "na_vps"})
             continue
         try:
