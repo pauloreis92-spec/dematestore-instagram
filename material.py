@@ -409,7 +409,7 @@ def montar_video(orig, texto, saida, maximo):
            "-filter_complex", vf + ";[b][1:v]overlay=0:0[v]", "-map", "[v]"]
     if tem_audio:
         cmd += ["-map", "0:a", "-c:a", "aac", "-b:a", "192k"]
-    cmd += ["-t", f"{dur_out:.2f}", "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p", "-r", "30", "-movflags", "+faststart", saida]
+    cmd += ["-t", f"{dur_out:.2f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p", "-r", "30", "-movflags", "+faststart", saida]
     try:
         run(cmd)
     finally:
@@ -522,7 +522,10 @@ def processar(info, reg):
             agendados.append(("reel", t))
             previa = URL_MIDIA + os.path.basename(out)
         out = os.path.join(MIDIA, mid + "_story.mp4")
-        montar_video(orig, texto, out, STORY_MAX)
+        if previa:   # já montou o reel: o story é o mesmo vídeo, só cortado em 59 s (sem codificar de novo)
+            run(["ffmpeg", "-y", "-v", "error", "-i", os.path.join(MIDIA, mid + "_reel.mp4"), "-t", str(STORY_MAX), "-c", "copy", "-movflags", "+faststart", out])
+        else:
+            montar_video(orig, texto, out, STORY_MAX)
         t = agendar_em({"tipo": "story", "video": URL_MIDIA + os.path.basename(out), "produtos": produtos, "origem": mid}, antes.get("story") or em_sequencia(info, reg))
         agendados.append(("story", t))
         previa = previa or URL_MIDIA + os.path.basename(out)
