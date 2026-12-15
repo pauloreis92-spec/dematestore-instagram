@@ -229,6 +229,12 @@ def main():
                 e["obs"] = f"passou da hora ({agora:%d/%m %H:%M})"
                 estado[chave] = e; gravar("estado.json", estado)
                 log("PERDIDO", chave); continue
+            # (15/12/2026) regra da Joseane: o mesmo material não vai ao ar duas vezes
+            org = str(item.get("origem") or "").replace("serie-", "")
+            if pref and org and "ig" in pend and any(v.get("ig") == "publicado" and k.startswith("extra-") and k.split("#")[1].replace("serie-", "") == org for k, v in estado.items() if k != chave):
+                for r in pend: e[r] = "pulado"
+                e["obs"] = "material já publicado"; estado[chave] = e; gravar("estado.json", estado)
+                log("PULADO repetido", chave); continue
             # confere no site
             imagens = item.get("imagens") or []
             try:

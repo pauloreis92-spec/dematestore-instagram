@@ -418,10 +418,12 @@ def montar_video(orig, texto, saida, maximo):
     return pos
 
 
-def agendar_em(item, quando_iso):
+def agendar_em(item, quando_iso, r=None):
     """Mantém o horário que já estava (quando ela só corrige o texto)."""
     if not quando_iso or quando_iso <= datetime.now(BRT).isoformat(timespec="minutes"):
-        return agendar(item)
+        if quando_iso:
+            return None   # o horário dele já passou (foi ao ar): não posta de novo
+        return agendar(item, dia_material=dia_de(r))
     t = datetime.fromisoformat(quando_iso)
     item["quando"] = t.isoformat(timespec="minutes")
     arq = os.path.join(EXTRA, f"{t.date().isoformat()}.json")
@@ -445,6 +447,9 @@ def em_sequencia(info, reg):
     return (datetime.fromisoformat(max(ts)) + timedelta(minutes=2)).isoformat(timespec="minutes")
 
 
+EXCLUIR = {"excluir", "apagar", "excluir story", "excluir post", "não postar", "nao postar", "tirar"}
+
+
 def processar(info, reg):
     mid = info["id"]
     r = reg[mid]
@@ -452,19 +457,36 @@ def processar(info, reg):
     if r.get("agendados"):
         desagendar(mid)
         r["agendados"] = []
+    # (15/12/2026) a Joseane pode excluir o post: escreve "excluir" no texto e salva (ou usa o botão Excluir do app)
+    if str(info.get("texto_manual") or "").strip().lower().strip(".!") in EXCLUIR or info.get("excluir"):
+        r.update({"excluido": True, "pendente": False, "agendados": []})
+        api("marcar", {"id": mid, "status": "recusado", "motivo": "excluído por você", "resultado": "Excluído"})
+        log("EXCLUÍDO", mid)
+        return
     orig = r["orig"]
     video = "video" in info.get("tipo", "") or orig.lower().endswith((".mp4", ".mov", ".m4v", ".webm"))
     r.update({"tipo": "video" if video else "foto", "nota": info.get("nota", "")})
     r["mini"] = miniatura(orig, video, mid)
     manual = info.get("texto_manual")
     if manual is None:
-        # material repetido (ela mandou de novo o mesmo arquivo, com outro nome): não posta duas vezes
+        # (15/12/2026) material repetido: se ela mandou de novo, é porque quer postar de novo neste dia.
+        # Não guardo outra cópia (fica pesado): uso o original que já tenho e a análise que já foi feita.
         try:
-            r["hash"] = impressao_visual(orig, video)
-            igual = repetido_de(mid, r, reg)
-            if igual:
-                r["repetido"] = igual
-                return recusar(info, r, reg, "repetido: é o mesmo material que já tinha chegado", avisar=False)
+            if not r.get("reuso"):
+                r["hash"] = impressao_visual(orig, video)
+                igual = repetido_de(mid, r, reg)
+                if igual and os.path.exists(reg[igual].get("orig") or ""):
+                    if os.path.abspath(orig) != os.path.abspath(reg[igual]["orig"]):
+                        try:
+                            os.remove(orig)
+                        except OSError:
+                            pass
+                    orig = reg[igual]["orig"]
+                    r.update({"orig": orig, "reuso": igual})
+                    if reg[igual].get("analise"):
+                        r["analise"] = reg[igual]["analise"]
+                        r["fala_txt"] = reg[igual].get("fala_txt", "")
+                    log("repetido: reaproveito o original de", igual)
         except Exception as e:
             log("aviso hash:", e)
     if video:
@@ -478,7 +500,7 @@ def processar(info, reg):
         if not ok:
             return recusar(info, r, reg, motivo)
     a = r.get("analise")
-    if manual is None or not a:
+    if (manual is None and not r.get("reuso")) or not a:
         if video:
             qs = quadros(orig, dur)
             nit = sorted(nitidez_luz(q) for q in qs)
@@ -518,27 +540,25 @@ def processar(info, reg):
             capa = os.path.join(MIDIA, mid + "_capa.jpg")
             run(["ffmpeg", "-y", "-v", "error", "-ss", "1", "-i", out, "-frames:v", "1", "-q:v", "2", capa])
             t = agendar_em({"tipo": "reel", "video": URL_MIDIA + os.path.basename(out), "capa": URL_MIDIA + os.path.basename(capa),
-                            "legenda": legenda, "produtos": produtos, "origem": mid}, antes.get("reel"))
+                            "legenda": legenda, "produtos": produtos, "origem": mid}, antes.get("reel"), r)
             agendados.append(("reel", t))
             previa = URL_MIDIA + os.path.basename(out)
-        out = os.path.join(MIDIA, mid + "_story.mp4")
-        if previa:   # já montou o reel: o story é o mesmo vídeo, só cortado em 59 s (sem codificar de novo)
-            run(["ffmpeg", "-y", "-v", "error", "-i", os.path.join(MIDIA, mid + "_reel.mp4"), "-t", str(STORY_MAX), "-c", "copy", "-movflags", "+faststart", out])
-        else:
+        if not previa:   # (15/12/2026) um material vira UM post só: reel OU story (antes saía o mesmo vídeo duas vezes)
+            out = os.path.join(MIDIA, mid + "_story.mp4")
             montar_video(orig, texto, out, STORY_MAX)
-        t = agendar_em({"tipo": "story", "video": URL_MIDIA + os.path.basename(out), "produtos": produtos, "origem": mid}, antes.get("story") or em_sequencia(info, reg))
-        agendados.append(("story", t))
-        previa = previa or URL_MIDIA + os.path.basename(out)
+            t = agendar_em({"tipo": "story", "video": URL_MIDIA + os.path.basename(out), "produtos": produtos, "origem": mid}, antes.get("story"), r)
+            agendados.append(("story", t))
+            previa = URL_MIDIA + os.path.basename(out)
     else:
         out = os.path.join(MIDIA, mid + "_story.jpg")
         montar_foto(orig, texto, out)
-        t = agendar_em({"tipo": "story", "imagem": URL_MIDIA + os.path.basename(out) + f"?v={int(time.time())}", "produtos": produtos, "origem": mid}, antes.get("story") or em_sequencia(info, reg))
+        t = agendar_em({"tipo": "story", "imagem": URL_MIDIA + os.path.basename(out) + f"?v={int(time.time())}", "produtos": produtos, "origem": mid}, antes.get("story"), r)
         agendados.append(("story", t))
         previa = URL_MIDIA + os.path.basename(out) + f"?v={int(time.time())}"
     r["agendados"] = [(k, t.isoformat() if t else None) for k, t in agendados]
     r["pecas"] = [p["id"] for p in pecas if p.get("id")]
     r["pendente"] = False
-    quando = ", ".join(f"{'Reel' if k == 'reel' else 'Story'} {t:%d/%m às %H:%M}" for k, t in agendados if t) or "sem horário livre nos próximos dias"
+    quando = ", ".join(f"{'Reel' if k == 'reel' else 'Story'} {t:%d/%m às %H:%M}" for k, t in agendados if t) or "não coube hoje (só posto no dia em que você manda)"
     conferir = bool(a.get("conferir")) and manual is None
     obs = (a.get("obs") or "").split(". ")[0].strip()[:140] if conferir else ""
     api("marcar", {"id": mid, "status": "agendado", "resultado": quando, "mini": r.get("mini"), "previa": previa, "tipo_post": "video" if video else "foto",
@@ -575,10 +595,31 @@ def ritmo():
     return maximo, grade
 
 
-def proximo_horario(prioridade=False, reel=False):
+def dia_de(r):
+    em = (r or {}).get("em")
+    return datetime.fromtimestamp(em, BRT).date() if em else datetime.now(BRT).date()
+
+
+def pecas_perto(t, pecas, dia):
+    """Já tem post com a mesma peça a menos de 90 min deste horário? (para alternar as peças)"""
+    if not pecas:
+        return False
+    for it in ler(os.path.join(EXTRA, f"{dia}.json"), []):
+        if abs((datetime.fromisoformat(it["quando"]) - t).total_seconds()) < 90 * 60 and pecas & {p.get("id") for p in it.get("produtos") or [] if p.get("id")}:
+            return True
+    return False
+
+
+def proximo_horario(prioridade=False, reel=False, pecas=None, dia_material=None):
+    """(15/12/2026, regra da Joseane) Só no MESMO dia em que ela mandou o material, alternando as peças:
+    nada de material de ontem hoje, nem a mesma peça em seguida."""
     agora = datetime.now(BRT)
     maximo, grade = ritmo()
-    for k in range(0, 4):
+    dia_material = dia_material or agora.date()
+    if dia_material != agora.date():
+        return None
+    for alternar in (True, False):
+      for k in (0,):
         dia = (agora + timedelta(days=k)).date()
         ocup = horarios_ocupados(dia.isoformat())
         do_dia = ler(os.path.join(EXTRA, f"{dia}.json"), []) + ler(os.path.join(REPO, "fila", f"{dia}.json"), [])
@@ -590,21 +631,22 @@ def proximo_horario(prioridade=False, reel=False):
         for hm in (GRADE_REEL if reel else []) + grade:
             h_, m_ = map(int, hm.split(":"))
             t = base.replace(hour=h_, minute=m_)
-            if t >= agora + timedelta(minutes=12) and all(abs((t - o).total_seconds()) >= INTERVALO_MIN * 60 for o in ocup):
+            if t >= agora + timedelta(minutes=12) and all(abs((t - o).total_seconds()) >= INTERVALO_MIN * 60 for o in ocup) and not (alternar and pecas_perto(t, pecas, dia)):
                 return t
         ini = base.replace(hour=8)
         fim = ini.replace(hour=22)
         t = max(ini, agora + timedelta(minutes=12))
         t = t.replace(minute=(t.minute // 5) * 5, second=0, microsecond=0)
         while t <= fim:
-            if all(abs((t - o).total_seconds()) >= INTERVALO_MIN * 60 for o in ocup):
+            if all(abs((t - o).total_seconds()) >= INTERVALO_MIN * 60 for o in ocup) and not (alternar and pecas_perto(t, pecas, dia)):
                 return t
             t += timedelta(minutes=5)
     return None
 
 
-def agendar(item, prioridade=False):
-    t = proximo_horario(prioridade, reel=item.get("tipo") == "reel")
+def agendar(item, prioridade=False, dia_material=None):
+    pecas = {p.get("id") for p in item.get("produtos") or [] if p.get("id")}
+    t = proximo_horario(prioridade, reel=item.get("tipo") == "reel", pecas=pecas, dia_material=dia_material)
     if not t:
         return None
     item["quando"] = t.isoformat(timespec="minutes")
@@ -614,6 +656,29 @@ def agendar(item, prioridade=False):
     lista.sort(key=lambda x: x["quando"])
     gravar(arq, lista)
     return t
+
+
+def limpar_fora_do_dia(reg):
+    """(15/12/2026) Regra da Joseane: o que ainda vai ao ar é só material do próprio dia, um post por material e
+    sem repetir. Tira da agenda o que sobrou de outro dia e o segundo post do mesmo material."""
+    agora = datetime.now(BRT).isoformat(timespec="minutes")
+    for f in sorted(os.listdir(EXTRA)):
+        if not f.endswith(".json") or f[:10] < agora[:10]:
+            continue
+        arq = os.path.join(EXTRA, f)
+        lista = ler(arq, [])
+        vistos, nova = set(), []
+        for x in lista:
+            o = str(x.get("origem") or "").replace("serie-", "")
+            if x.get("quando", "") > agora:
+                r = reg.get(o)
+                if (r and dia_de(r).isoformat() != x["quando"][:10]) or o in vistos:
+                    log("fora da regra, saiu da agenda:", x.get("tipo"), o, x["quando"])
+                    continue
+            vistos.add(o)
+            nova.append(x)
+        if len(nova) != len(lista):
+            gravar(arq, nova)
 
 
 # ---------------- processamento ----------------
@@ -789,6 +854,10 @@ def main():
             api("marcar", {"id": info["id"], "status": "na_vps", "apagarPartes": True})
         except Exception as e:
             log("ERRO baixando", info.get("id"), e)
+    try:
+        limpar_fora_do_dia(reg)
+    except Exception as e:
+        log("aviso limpeza do dia:", e)
     # 2) monta e agenda (na ordem em que ela mandou)
     for mid, r in sorted(reg.items(), key=lambda kv: kv[1].get("em", 0)):
         if not r.get("pendente") or r.get("erros", 0) >= 3:

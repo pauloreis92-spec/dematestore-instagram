@@ -11,3 +11,10 @@
 
 ## REGRA (14/12/2026)
 Os posts da Dematé usam APENAS o material que a Joseane envia pelo app (aba Material), gravado na câmera. O site serve só como informação (peça, preço, tamanhos) e para as dicas. A fila antiga feita com fotos/vídeos do site foi pausada (pasta pausados/).
+
+## REGRA DA JOSEANE (15/12/2026) — programação do dia
+- O dia é montado SÓ com o que ela mandou naquele dia. Nada de material de ontem ou de outros dias.
+- Cada material vira UM post (story OU reel), nunca os dois. Um post que já foi ao ar não volta.
+- Alternar as peças: a mesma peça não sai em seguida (pelo menos 90 min entre posts da mesma peça, quando der).
+- Se ela mandar de novo um material que já temos, é porque quer postar de novo: posta no dia, mas não guarda outra cópia (reaproveita o original e a análise).
+- Excluir: no app, ela escreve "excluir" no texto do post e salva (ou usa o botão Excluir, quando estiver no app); o post sai da programação.
