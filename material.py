@@ -444,7 +444,7 @@ def som(tem_audio, fala, musica, dur, idx):
         if not trilha:
             return [], f";{voz}[som]", ["-map", "[som]"]
         return (["-stream_loop", "-1", "-i", trilha],
-                f";{voz},apad,atrim=0:{dur:.2f},asplit[vz][sc];[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:{dur:.2f},volume=0.17,"
+                f";{voz},apad,atrim=0:{dur:.2f},asplit[vz][sc];[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:{dur:.2f},volume=0.30,"
                 f"afade=t=in:d=0.6,afade=t=out:st={fim:.2f}:d=1.2[mus];[mus][sc]sidechaincompress=threshold=0.03:ratio=5:attack=40:release=600[mb];"
                 f"[vz][mb]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.89:level=0,aresample=48000[som]", ["-map", "[som]"])
     if not trilha:
@@ -712,8 +712,6 @@ def processar(info, reg):
     if video:
         nome_mus = f"música {r['musica']} ({TRILHAS[r['musica']][0]})" if r["musica"] in TRILHAS else "som original" if r["musica"] == "original" else "sem música"
         quando += f" · {nome_mus}"
-    if any(t for _, t in agendados):
-        quando += " · para mudar, escreva no texto: horário: 15h30" + (" ou música: 1 pop, 2 violão, 3 eletrônica, 4 alegre, sem" if video else "")
     if aviso_hora:
         quando += f" · {aviso_hora}"
     conferir = bool(a.get("conferir")) and manual is None
