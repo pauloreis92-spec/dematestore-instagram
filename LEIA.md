@@ -18,3 +18,10 @@ Os posts da Dematé usam APENAS o material que a Joseane envia pelo app (aba Mat
 - Alternar as peças: a mesma peça não sai em seguida (pelo menos 90 min entre posts da mesma peça, quando der).
 - Se ela mandar de novo um material que já temos, é porque quer postar de novo: posta no dia, mas não guarda outra cópia (reaproveita o original e a análise).
 - Excluir: no app, ela escreve "excluir" no texto do post e salva (ou usa o botão Excluir, quando estiver no app); o post sai da programação.
+
+## EDIÇÃO (22/12/2026, pedido do Paulo e da Joseane)
+- Texto sempre embaixo, branco, sem caixa atrás: nome maior, detalhes leves, preço em destaque. Lado escolhido pelo que cobre menos a roupa. Emoji que a fonte não desenha é retirado.
+- Vídeo sempre em tela cheia, sem faixa borrada nos lados: a janela acompanha a Joseane subindo e descendo devagar.
+- Som: com fala, a voz é limpa (passos e chiado) e entra música baixinha que abaixa quando ela fala. Sem fala, sai o som original e fica só a música. As 4 trilhas revezam (trilhas/, do ElevenLabs) e ficam para ouvir em https://srv2109037.hstgr.cloud/dm/musica_1.mp3 até musica_4.mp3.
+- Escolhas dela, em linhas do próprio texto do post (não aparecem na arte): "música: 1" a "4", "música: sem", "música: original" e "horário: 15h30". Enviar só essas linhas mantém o texto que já estava.
+- Falha da IA ou do app: tenta de novo com espera crescente por umas 6 horas, em vez de desistir em 3 minutos.

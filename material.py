@@ -198,96 +198,77 @@ def texto_padrao(pecas):
     return "\n\n".join(blocos)
 
 
-def _fontes_linha(linha):
-    # linha de preço/tamanho mais leve; nome da peça um pouco mais forte
-    return inter(38, "Regular") if ("R$" in linha or linha.startswith("Tam.")) else inter(46, "SemiBold")
+def limpar_simbolos(t):
+    """A fonte do post não tem emoji (saía um quadradinho no lugar): tira só os símbolos que ela não desenha."""
+    import unicodedata
+    fora = lambda c: unicodedata.category(c) in ("So", "Cs", "Co", "Cn") or c in "\u200d\u20e3" or "\ufe00" <= c <= "\ufe0f" or "\U0001f3fb" <= c <= "\U0001f3ff"
+    return "\n".join(" ".join("".join(c for c in l if not fora(c)).split()) for l in (t or "").split("\n")).strip()
+
+
+# (22/12/2026) Padrão único de texto: sempre embaixo, sempre branco, sem caixa atrás. Nome maior, preço em destaque, detalhe leve.
+LARG_TXT = W - 150
+BASE_STORY, BASE_REEL = 1650, 1470        # fim do texto, acima dos botões do Instagram (no reel a legenda sobe mais)
+
+
+def _fonte(linha, primeira):
+    if "R$" in linha:
+        return "Medium", 46
+    return ("SemiBold", 54) if primeira else ("Regular", 42)
 
 
 def medir_texto(texto):
     d = ImageDraw.Draw(Image.new("RGB", (10, 10)))
-    linhas = [l.strip() for l in (texto or "").split("\n")]
-    larg, alt, itens = 0, 0, []
-    for l in linhas:
+    larg, alt, itens, primeira = 0, 0, [], True
+    for l in [x.strip() for x in (texto or "").split("\n")]:
         if not l:
-            itens.append(("", None, 22))
-            alt += 22
+            itens.append(("", None, 24))
+            alt, primeira = alt + 24, True
             continue
-        f = _fontes_linha(l)
-        while d.textlength(l, font=f) > W - 140 and f.size > 26:
-            f = inter(f.size - 2, "SemiBold" if f.size >= 40 and "R$" not in l else "Regular")
-        h = int(f.size * 1.32)
+        peso, tam = _fonte(l, primeira)
+        f = inter(tam, peso)
+        while d.textlength(l, font=f) > LARG_TXT and tam > 28:
+            tam -= 2
+            f = inter(tam, peso)
+        h = int(tam * 1.3)
         itens.append((l, f, h))
-        larg = max(larg, d.textlength(l, font=f))
-        alt += h
+        larg, alt, primeira = max(larg, d.textlength(l, font=f)), alt + h, False
     return int(larg), int(alt), itens
 
 
-def camada_texto(texto, mascara, fundo):
-    """Põe o texto no lugar mais limpo: testa posições (embaixo, em cima, nos lados) e escolhe a que menos
-    encosta na pessoa/roupa (recorte da pessoa) e tem o fundo mais liso; cor da letra conforme o fundo."""
+def camada_texto(texto, mascara, fundo, reel=False):
+    """Texto no rodapé, do lado (esquerdo ou direito) que cobre menos a roupa. Em vez de caixa, um escurecido suave
+    e sem borda atrás da letra, só o bastante para ler."""
     import numpy as np
-    camada = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    if not (texto or "").strip():
-        return camada, None
+    vazio = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    texto = limpar_simbolos(texto)
+    if not texto:
+        return vazio, None
     bw, bh, itens = medir_texto(texto)
-    pad = 26
-    g = np.asarray(fundo.convert("L").resize((W, H)), dtype=np.float32)
-    pm = np.zeros((H, W), dtype=bool) if mascara is None else np.asarray(mascara.convert("L").resize((W, H)).filter(ImageFilter.MaxFilter(61))) > 90
-    integ = np.pad(pm.astype(np.int32).cumsum(0).cumsum(1), ((1, 0), (1, 0)))
-
-    def soma(x0, y0, x1, y1):
-        return integ[y1, x1] - integ[y0, x1] - integ[y1, x0] + integ[y0, x0]
-
-    # zona do rosto: a parte de cima da pessoa (cabeça), alargada; texto nunca encosta nela
-    rosto = np.zeros_like(pm)
-    if mascara is not None:
-        pr = np.asarray(mascara.convert("L").resize((W, H))) > 110
-        lp = np.where(pr.any(axis=1))[0]
-        if len(lp):
-            y_r = lp[0] + int((lp[-1] - lp[0]) * 0.22)
-            rosto[lp[0]:y_r] = pr[lp[0]:y_r]
-            rosto = np.asarray(Image.fromarray((rosto * 255).astype("uint8")).filter(ImageFilter.MaxFilter(81))) > 0
-    integ_r = np.pad(rosto.astype(np.int32).cumsum(0).cumsum(1), ((1, 0), (1, 0)))
-    melhor = None
-    for alinh, x0 in (("centro", (W - bw) // 2), ("esq", 64), ("dir", W - 64 - bw)):
-        for y0 in range(200, H - 300 - bh, 24):
-            X0, Y0, X1, Y1 = max(0, x0 - pad), max(0, y0 - pad), min(W, x0 + bw + pad), min(H, y0 + bh + pad)
-            cobre = soma(X0, Y0, X1, Y1) / float((X1 - X0) * (Y1 - Y0))
-            if integ_r[Y1, X1] - integ_r[Y0, X1] - integ_r[Y1, X0] + integ_r[Y0, X0] > 0:
-                continue                  # nunca em cima do rosto
-            reg = g[Y0:Y1:4, X0:X1:4]
-            liso = float(reg.std())
-            yc = (Y0 + Y1) / 2 / H
-            nota = cobre * 1000 + liso * 0.6 + abs(yc - 0.76) * 40 + (0 if alinh == "centro" else 6)
-            if melhor is None or nota < melhor[0]:
-                melhor = (nota, alinh, x0, y0, cobre, float(reg.mean()))
-    if melhor is None:                    # sem lugar livre: embaixo, centralizado, com véu (longe do rosto)
-        x0, y0 = (W - bw) // 2, H - 300 - bh
-        reg = g[max(0, y0 - pad):y0 + bh + pad:4, max(0, x0 - pad):x0 + bw + pad:4]
-        melhor = (0, "centro", x0, y0, 1.0, float(reg.mean()))
-    _, alinh, x0, y0, cobre, lum = melhor
-    escuro = lum > 168
-    cor = (32, 28, 25, 255) if escuro else (255, 255, 255, 255)
-    txt = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    d = ImageDraw.Draw(txt)
-    y = y0
+    pm = np.zeros((H, W), dtype=bool) if mascara is None else np.asarray(mascara.convert("L").resize((W, H))) > 90
+    y0 = (BASE_REEL if reel else BASE_STORY) - bh
+    lados = []
+    for alinh, x0 in (("esq", 75), ("dir", W - 75 - bw)):
+        lados.append((float(pm[y0:y0 + bh, max(0, x0 - 20):x0 + bw + 20].mean()) + (0.06 if alinh == "dir" else 0), alinh, x0))
+    cobre, alinh, x0 = min(lados)
+    g = np.asarray(fundo.convert("L").resize((W, H)), dtype=np.float32)[y0:y0 + bh, max(0, x0):x0 + bw]
+    claro = float(np.percentile(g, 85)) if g.size else 128.0
+    forca = min(0.62, max(0.24, 1 - 105 / max(claro, 1)))      # fundo claro pede mais sombra; escuro, quase nada
+    nuvem = Image.new("L", (W // 4, H // 4), 0)                # borrão grande em 1/4 do tamanho: leve para a VPS
+    ImageDraw.Draw(nuvem).rounded_rectangle([(x0 - 70) / 4, (y0 - 40) / 4, (x0 + bw + 70) / 4, (y0 + bh + 40) / 4], radius=24, fill=int(255 * forca))
+    nuvem = np.asarray(nuvem.filter(ImageFilter.GaussianBlur(17)).resize((W, H), Image.BICUBIC), dtype=np.float32)
+    rampa = np.clip((np.arange(H) - (y0 - 260)) / 420.0, 0, 1)
+    veu = np.maximum(nuvem, (rampa * rampa * (3 - 2 * rampa) * 255 * forca * 0.42)[:, None])
+    camada = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    camada.putalpha(Image.fromarray(veu.astype("uint8")))
+    txt = Image.new("RGBA", (W, H), (255, 255, 255, 0))
+    d, y = ImageDraw.Draw(txt), y0
     for l, f, h in itens:
         if f is not None:
-            lw = d.textlength(l, font=f)
-            x = x0 + (bw - lw) / 2 if alinh == "centro" else (x0 if alinh == "esq" else x0 + bw - lw)
-            d.text((x, y), l, font=f, fill=cor)
+            d.text((x0 if alinh == "esq" else x0 + bw - d.textlength(l, font=f), y), l, font=f, fill=(255, 255, 255, 255))
         y += h
-    sombra = txt.filter(ImageFilter.GaussianBlur(7))
-    s2 = Image.new("RGBA", (W, H), (255, 255, 255, 0) if escuro else (0, 0, 0, 0))
-    s2.putalpha(sombra.getchannel("A").point(lambda a: int(a * (0.55 if escuro else 0.75))))
-    if cobre > 0.12:
-        # não achou fundo livre: véu suave atrás do texto para ler bem sem esconder a roupa
-        veu = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        ImageDraw.Draw(veu).rounded_rectangle((x0 - 30, y0 - 22, x0 + bw + 30, y0 + bh + 10), radius=26,
-                                              fill=(255, 255, 255, 120) if escuro else (0, 0, 0, 105))
-        camada = Image.alpha_composite(camada, veu.filter(ImageFilter.GaussianBlur(6)))
-    camada = Image.alpha_composite(Image.alpha_composite(camada, s2), txt)
-    return camada, {"alinh": alinh, "x": x0, "y": y0, "cobre": round(cobre, 3)}
+    sombra = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    sombra.putalpha(txt.getchannel("A").filter(ImageFilter.GaussianBlur(5)).point(lambda v: int(v * 0.6)))
+    return Image.alpha_composite(Image.alpha_composite(camada, sombra), txt), {"alinh": alinh, "x": x0, "y": y0, "cobre": round(cobre, 3)}
 
 
 # ---------------- enquadramento: original em 9:16 sem cortar a pessoa ----------------
@@ -308,35 +289,70 @@ def _caixa_pessoa(mascara, w, h):
 
 
 def corte_916(w, h, caixa):
-    """Retângulo 9:16 dentro do original que mantém a pessoa inteira; None se não couber (aí vai inteiro, com fundo)."""
+    """(22/12/2026) Recorte do original o mais perto possível de 9:16 sem cortar cabeça, pés nem barra da roupa.
+    Se ainda sobrar lado vazio, quem completa é encher_lados() com a continuação do próprio ambiente."""
     alvo = 9 / 16
     if abs(w / h - alvo) / alvo < 0.02:
         return 0, 0, w, h
     if w / h > alvo:                      # mais larga: corta os lados
-        cw, ch = int(h * alvo), h
+        cw = int(h * alvo)
         cx = w / 2 if caixa is None else (caixa[0] + caixa[2]) / 2
-        if caixa is not None and (caixa[2] - caixa[0]) > cw * 0.94:
-            return None
+        if caixa is not None and (caixa[2] - caixa[0]) > cw * 0.94 and w / h > alvo * 1.10:
+            return 0, 0, w, h             # não cabe sem cortar a pessoa: vai inteira
         x = int(min(max(0, cx - cw / 2), w - cw))
-        return x, 0, x + cw, ch
-    cw, ch = w, int(w / alvo)             # mais alta (tela cheia do celular): corta em cima/embaixo
+        return x, 0, x + cw, h
+    ch = int(w / alvo)                    # mais alta (tela cheia do celular): corta em cima/embaixo
     falta = h - ch
     if caixa is None:
-        y = falta // 2
-        return 0, y, cw, y + ch
-    sobra_topo = max(0, caixa[1] - int(0.012 * h))      # teto acima da cabeça
-    corta_topo = min(falta, sobra_topo)
-    resto = falta - corta_topo
-    if resto > 0:
-        pes_na_foto = caixa[3] < h - 4
-        sobra_baixo = max(0, h - caixa[3] - int(0.008 * h))
-        if pes_na_foto and resto > sobra_baixo:
-            if resto - sobra_baixo > 0.03 * h:
-                return None               # cortaria os pés/barra da roupa: vai inteira
-            resto = sobra_baixo
-        if not pes_na_foto and resto > 0.14 * h:
-            return None
-    return 0, corta_topo, cw, corta_topo + ch
+        topo = int(falta * 0.4)
+        return 0, topo, w, topo + ch
+    topo = min(falta, max(0, caixa[1] - int(0.02 * h)))
+    if caixa[3] < h - 4:                  # pés na foto: só tira o chão que sobra
+        baixo = min(falta - topo, max(0, h - caixa[3] - int(0.012 * h)))
+        if falta - topo - baixo <= 0.03 * h:
+            baixo = falta - topo
+    else:                                 # já vem cortada embaixo: dá para tirar mais um pouco
+        baixo = min(falta - topo, int(0.14 * h))
+    return 0, topo, w, h - baixo
+
+
+def _feather(fw, fh):
+    """Máscara do original sobre o fundo: borda esfumada nos lados que não encostam na tela (sem linha marcada)."""
+    m = Image.new("L", (W, H), 0)
+    ox, oy = (W - fw) // 2, (H - fh) // 2
+    b = 22
+    ImageDraw.Draw(m).rectangle((ox + b if ox > 0 else -99, oy + b if oy > 0 else -99, ox + fw - b if ox > 0 else W + 99, oy + fh - b if oy > 0 else H + 99), fill=255)
+    return m.filter(ImageFilter.GaussianBlur(b / 2.6)) if ox > 0 or oy > 0 else Image.new("L", (W, H), 255)
+
+
+def _medidas(cw, ch):
+    esc = min(W / cw, H / ch)
+    fw, fh = min(W, round(cw * esc / 2) * 2), min(H, round(ch * esc / 2) * 2)
+    return (W if W - fw < 8 else fw), (H if H - fh < 8 else fh)
+
+
+def encher_lados(fg):
+    """Completa a tela espelhando a borda do próprio ambiente, com leve desfoque: parece que a foto continua."""
+    if fg.size == (W, H):
+        return fg
+    ox, oy = (W - fg.width) // 2, (H - fg.height) // 2
+    cheio = Image.new("RGB", (W, H))
+    cheio.paste(fg, (ox, oy))
+    if ox > 0:
+        cheio.paste(ImageOps.mirror(fg.crop((0, 0, ox, fg.height))), (0, oy))
+        cheio.paste(ImageOps.mirror(fg.crop((fg.width - ox, 0, fg.width, fg.height))), (W - ox, oy))
+    if oy > 0:
+        cheio.paste(ImageOps.flip(fg.crop((0, 0, fg.width, oy))), (ox, 0))
+        cheio.paste(ImageOps.flip(fg.crop((0, fg.height - oy, fg.width, fg.height))), (ox, H - oy))
+    return Image.composite(cheio, cheio.filter(ImageFilter.GaussianBlur(36)), _feather(*fg.size))
+
+
+def _mascara_quadro(m, c, fw, fh):
+    if m is None:
+        return None
+    mb = Image.new("L", (W, H), 0)
+    mb.paste(m.convert("L").crop(c).resize((fw, fh)), ((W - fw) // 2, (H - fh) // 2))
+    return mb
 
 
 def story_foto(orig):
@@ -344,22 +360,11 @@ def story_foto(orig):
     im = ImageOps.exif_transpose(Image.open(orig)).convert("RGB")
     m = mascara_pessoa(im)
     c = corte_916(im.width, im.height, _caixa_pessoa(m, im.width, im.height))
-    if c:
-        base = im.crop(c).resize((W, H), Image.LANCZOS)
-        mb = m.crop(c).resize((W, H)) if m is not None else None
-        return base, mb
-    # não dá para cortar sem cortar a pessoa: foto inteira sobre o próprio fundo desfocado
-    esc = max(W / im.width, H / im.height)
-    bg = im.resize((round(im.width * esc), round(im.height * esc))).crop((0, 0, W, H)).filter(ImageFilter.GaussianBlur(45))
-    esc = min(W / im.width, H / im.height)
-    fg = im.resize((round(im.width * esc), round(im.height * esc)), Image.LANCZOS)
-    ox, oy = (W - fg.width) // 2, (H - fg.height) // 2
-    bg.paste(fg, (ox, oy))
-    mb = None
-    if m is not None:
-        mb = Image.new("L", (W, H), 0)
-        mb.paste(m.convert("L").resize(fg.size), (ox, oy))
-    return bg, mb
+    fw, fh = _medidas(c[2] - c[0], c[3] - c[1])
+    fg = im.crop(c).resize((fw, fh), Image.LANCZOS)
+    if c[2] - c[0] > fw * 1.3:            # foto grande reduzida: devolve a nitidez que a redução tira
+        fg = fg.filter(ImageFilter.UnsharpMask(radius=1.1, percent=45, threshold=2))
+    return encher_lados(fg), _mascara_quadro(m, c, fw, fh)
 
 
 def montar_foto(orig, texto, saida):
@@ -369,52 +374,176 @@ def montar_foto(orig, texto, saida):
     return pos
 
 
-def montar_video(orig, texto, saida, maximo):
-    """Vídeo ORIGINAL (som dela, sem música, sem legenda), em 9:16 sem cortar a pessoa, com o texto no lugar mais limpo."""
+# ---------------- som: limpar a voz dela, música de fundo e escolhas (22/12/2026) ----------------
+TRILHAS = {1: ("pop animado", "trilha1_pop_animado.mp3"), 2: ("violão leve", "trilha2_brasil_leve.mp3"),
+           3: ("eletrônica elegante", "trilha3_premium_eletronica.mp3"), 4: ("alegre", "trilha4_alegre.mp3")}
+ORDEM_TRILHAS = [3, 2, 1, 4]
+RNN = os.path.join(REPO, "modelo", "ruido.rnnn")
+
+
+def separar_comandos(texto):
+    """A Joseane pode escrever, numa linha do texto, 'música: 2' (1 a 4, 'sem' ou 'original') e 'horário: 15h30'.
+    Devolve (texto sem essas linhas, escolhas)."""
+    import re
+    fica, esc = [], {}
+    for l in (texto or "").split("\n"):
+        m = re.match(r"^\s*m[uú]sica\s*[:\-]?\s*(\d|sem\b.*|nenhuma|original|pop\b.*|viol[aã]o\b.*|eletr[oô]nica\b.*|alegre)\s*$", l, re.I)
+        h = re.match(r"^\s*(?:hor[aá]rio|hora)\s*[:\-]?\s*(?:[aà]s\s*)?(\d{1,2})\s*(?:h|:)?\s*(\d{2})?\s*(?:h|min)?\s*$", l, re.I)
+        if m:
+            v = m.group(1).lower()
+            if v.isdigit() and int(v) in TRILHAS:
+                esc["musica"] = int(v)
+            elif not v.isdigit():
+                esc["musica"] = "original" if v == "original" else "sem" if v[:3] in ("sem", "nen") else {"p": 1, "v": 2, "e": 3, "a": 4}[v[0]]
+        elif h and int(h.group(1)) < 24 and int(h.group(2) or 0) < 60:
+            esc["hora"] = (int(h.group(1)), int(h.group(2) or 0))
+        else:
+            fica.append(l)
+    return "\n".join(fica).strip(), esc
+
+
+def tem_fala(orig, transcricao):
+    """Fala de verdade: a transcrição tem palavras E sobra voz depois de limpar o ruído (passos e chiado não contam;
+    transcrição às vezes inventa frase em vídeo mudo)."""
+    import re
+    t = (transcricao or "").strip()
+    if len(t.split()) < 6 or re.search(r"amara\.org|legendas? pela|legendad[oa] por|inscreva-se|obrigad[oa] por assistir", t, re.I):
+        return False
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-i", orig, "-vn", "-af", f"highpass=f=90,arnndn=m={RNN},ebur128", "-f", "null", "-"], capture_output=True, text=True).stderr
+    m = re.findall(r"I:\s+(-?[\d.]+) LUFS", r)
+    return not m or float(m[-1]) > -37
+
+
+def escolher_musica(mid, r, reg):
+    """Mantém a escolha dela; sem escolha, reveza para não sair sempre a mesma."""
+    if r.get("musica") is None:
+        ult = max((o for k, o in reg.items() if k != mid and isinstance(o.get("musica"), int)), key=lambda o: o.get("em", 0), default=None)
+        i = ORDEM_TRILHAS.index(ult["musica"]) + 1 if ult and ult["musica"] in ORDEM_TRILHAS else 0
+        r["musica"] = ORDEM_TRILHAS[i % len(ORDEM_TRILHAS)]
+    return r["musica"]
+
+
+def publicar_amostras():
+    """As 4 músicas ficam em .../dm/musica_N.mp3 para ela ouvir antes de escolher."""
+    import shutil
+    for n, (_, arq) in TRILHAS.items():
+        dest, fonte = os.path.join(MIDIA, f"musica_{n}.mp3"), os.path.join(REPO, "trilhas", arq)
+        if os.path.exists(fonte) and not os.path.exists(dest):
+            shutil.copy(fonte, dest)
+
+
+def som(tem_audio, fala, musica, dur, idx):
+    """(entradas extras, filtro, mapas) do áudio. Com fala: voz limpa na frente e música baixinha, que abaixa mais
+    quando ela fala. Sem fala: sai o barulho e fica só a música."""
+    trilha = os.path.join(REPO, "trilhas", TRILHAS[musica][1]) if musica in TRILHAS else None
+    if musica == "original":
+        return [], "", (["-map", "0:a:0"] if tem_audio else [])
+    fim = max(0, dur - 1.2)
+    voz = f"[0:a:0]highpass=f=90,arnndn=m={RNN},afftdn=nr=8:nf=-45,loudnorm=I=-15:TP=-1.5:LRA=9,aresample=48000,aformat=channel_layouts=stereo"
+    if tem_audio and fala:
+        if not trilha:
+            return [], f";{voz}[som]", ["-map", "[som]"]
+        return (["-stream_loop", "-1", "-i", trilha],
+                f";{voz},apad,atrim=0:{dur:.2f},asplit[vz][sc];[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:{dur:.2f},volume=0.17,"
+                f"afade=t=in:d=0.6,afade=t=out:st={fim:.2f}:d=1.2[mus];[mus][sc]sidechaincompress=threshold=0.03:ratio=5:attack=40:release=600[mb];"
+                f"[vz][mb]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.89:level=0,aresample=48000[som]", ["-map", "[som]"])
+    if not trilha:
+        return [], "", []
+    return (["-stream_loop", "-1", "-i", trilha],
+            f";[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:{dur:.2f},volume=0.7,afade=t=in:d=0.4,afade=t=out:st={fim:.2f}:d=1.2[som]", ["-map", "[som]"])
+
+
+def acompanhar(orig, w, h, dur, ch):
+    """(22/12/2026) Vídeo mais alto que a tela (celular em tela cheia): em vez de encolher e deixar faixa nos lados,
+    a janela 9:16 acompanha a pessoa, subindo e descendo devagar. Cabeça tem prioridade; pés entram quando cabem.
+    Devolve (expressão da posição para o ffmpeg, máscara da pessoa já dentro da janela)."""
+    import numpy as np
+    n = int(min(40, max(4, round(dur / 0.6))))
+    passo, folga, alvos, masc = dur / n, h - ch, [], []
+    for i in range(n):
+        b = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{passo * (i + 0.5):.2f}", "-i", orig, "-frames:v", "1", "-vf", "scale=360:-2", "-f", "image2", "-c:v", "mjpeg", "-"], capture_output=True).stdout
+        m = mascara_pessoa(Image.open(io.BytesIO(b)).convert("RGB")) if b else None
+        cx = _caixa_pessoa(m, w, h)
+        masc.append(m)
+        if cx is None:
+            alvos.append(None)
+            continue
+        topo = max(0, cx[1] - 0.025 * h)                      # onde a janela pode começar sem cortar a cabeça
+        pes = cx[3] + 0.015 * h - ch if cx[3] < h - 4 else topo * 0.5   # onde precisa começar para mostrar os pés
+        alvos.append(float(min(folga, max(0, min(topo, max(pes, topo * 0.5))))))
+    validos = [(i, a) for i, a in enumerate(alvos) if a is not None]
+    if not validos:
+        return str(int(folga * 0.4)), None
+    y = np.interp(range(n), [i for i, _ in validos], [a for _, a in validos])
+    y = np.array([np.median(y[max(0, i - 1):i + 2]) for i in range(n)])      # tira erro isolado do recorte
+    k = np.exp(-0.5 * (np.arange(-4, 5) * passo / 0.7) ** 2)
+    y = np.convolve(np.pad(y, 4, mode="edge"), k / k.sum(), mode="valid")
+    soma, nm = None, 0                                        # média: o texto vai para o lado onde ela passa menos tempo
+    for m, y0 in zip(masc, y):
+        if m is not None:
+            q = m.convert("L").resize((W // 4, round(h * W / w / 4))).crop((0, round(y0 * W / w / 4), W // 4, round(y0 * W / w / 4) + H // 4))
+            q = np.asarray(q.resize((W // 4, H // 4)), dtype=np.float32)
+            soma, nm = (q if soma is None else soma + q), nm + 1
+    mu = Image.fromarray((soma / nm).astype("uint8")) if nm else None
+    expr = f"{y[0]:.1f}" + "".join(f"+({y[i + 1] - y[i]:.1f})*clip((t-{passo * (i + 0.5):.3f})/{passo:.3f},0,1)" for i in range(n - 1) if abs(y[i + 1] - y[i]) >= 0.05)
+    return expr, (mu.resize((W, H)) if mu is not None else None)
+
+
+def montar_video(orig, texto, saida, maximo, reel=False, fala=False, musica=None):
+    """Vídeo ORIGINAL preenchendo a tela sem cortar a pessoa, com a voz limpa e música de fundo (ver som())."""
     from PIL import ImageChops
     dur, w, h, tem_audio = sondar(orig)
     dur_out = min(dur, maximo)
-    qs = quadros(orig, dur_out, 3)
-    mu, caixa = None, None
-    for q in qs:
-        mq = mascara_pessoa(q)
-        if mq is None:
-            continue
-        mq = mq.convert("L").resize((w, h))
-        mu = mq if mu is None else ImageChops.lighter(mu, mq)
-    caixa = _caixa_pessoa(mu, w, h) if mu is not None else None
-    c = corte_916(w, h, caixa)
-    if c:
-        x0, y0, x1, y1 = c
-        vf = f"[0:v]crop={x1 - x0}:{y1 - y0}:{x0}:{y0},scale={W}:{H}:flags=lanczos,setsar=1,fps=30[b]"
-        mb = mu.crop(c).resize((W, H)) if mu is not None else None
-        fundo = qs[len(qs) // 2].resize((w, h)).crop(c).resize((W, H)) if qs else Image.new("RGB", (W, H))
+    segue = None
+    if h / w > 16 / 9 * 1.02:
+        ch = int(w * 16 / 9) // 2 * 2
+        segue, mq = acompanhar(orig, w, h, dur_out, ch)
+        fw, fh, qs = W, H, quadros(orig, dur_out, 1)
+        meio = (h - ch) // 2
+        fundo = qs[0].resize((w, h)).crop((0, meio, w, meio + ch)).resize((W, H)) if qs else Image.new("RGB", (W, H), (120, 120, 120))
+        corta = f"[0:v]setpts=PTS-STARTPTS,fps=30,format=yuv444p,crop={w}:{ch}:0:'{segue}',scale={W}:{H}:flags=lanczos,setsar=1"
     else:
-        esc = min(W / w, H / h)
-        fw, fh = round(w * esc / 2) * 2, round(h * esc / 2) * 2
-        vf = (f"[0:v]split[a][c];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=40:2[bg];"
-              f"[c]scale={fw}:{fh}:flags=lanczos[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1,fps=30[b]")
-        mb = None
-        if mu is not None:
-            mb = Image.new("L", (W, H), 0)
-            mb.paste(mu.resize((fw, fh)), ((W - fw) // 2, (H - fh) // 2))
-        fundo = Image.new("RGB", (W, H), (120, 120, 120))
-        if qs:
-            fq = qs[len(qs) // 2].resize((fw, fh))
-            fundo.paste(fq, ((W - fw) // 2, (H - fh) // 2))
-    cam, pos = camada_texto(texto, mb, fundo)
-    png = saida + ".txt.png"
-    cam.save(png)
-    cmd = ["ffmpeg", "-y", "-v", "error", "-t", f"{dur_out:.2f}", "-i", orig, "-loop", "1", "-t", f"{dur_out:.2f}", "-i", png,
-           "-filter_complex", vf + ";[b][1:v]overlay=0:0[v]", "-map", "[v]"]
-    if tem_audio:
-        cmd += ["-map", "0:a", "-c:a", "aac", "-b:a", "192k"]
-    cmd += ["-t", f"{dur_out:.2f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p", "-r", "30", "-movflags", "+faststart", saida]
+        qs, mu = quadros(orig, dur_out, 5), None
+        for q in qs:
+            m1 = mascara_pessoa(q)
+            if m1 is not None:
+                m1 = m1.convert("L").resize((w, h))
+                mu = m1 if mu is None else ImageChops.lighter(mu, m1)
+        c = corte_916(w, h, _caixa_pessoa(mu, w, h))
+        fw, fh = _medidas(c[2] - c[0], c[3] - c[1])
+        mq = _mascara_quadro(mu, c, fw, fh)
+        fundo = encher_lados(qs[len(qs) // 2].resize((w, h)).crop(c).resize((fw, fh))) if qs else Image.new("RGB", (W, H), (120, 120, 120))
+        corta = f"[0:v]setpts=PTS-STARTPTS,fps=30,crop={c[2] - c[0]}:{c[3] - c[1]}:{c[0]}:{c[1]},scale={fw}:{fh}:flags=lanczos,setsar=1"
+    ox, oy = (W - fw) // 2, (H - fh) // 2
+    temp = [saida + ".txt.png"]
+    if ox > 0 or oy > 0:
+        if ox > 0:
+            borda = (f"[a]crop={ox}:{fh}:0:0,hflip[e];[c]crop={ox}:{fh}:{fw - ox}:0,hflip[d];[e][m][d]hstack=3")
+        else:
+            borda = (f"[a]crop={fw}:{oy}:0:0,vflip[e];[c]crop={fw}:{oy}:0:{fh - oy},vflip[d];[e][m][d]vstack=3")
+        temp.append(saida + ".masc.png")
+        _feather(fw, fh).save(temp[1])
+        vf = (f"{corta},split=3[a][m][c];{borda},split[x][z];[z]gblur=sigma=36[bg];"
+              f"[2:v]format=gray[k];[x]format=yuva420p[xa];[xa][k]alphamerge[fa];[bg][fa]overlay=0:0[b]")
+    else:
+        vf = corta + "[b]"
+    cam, pos = camada_texto(texto, mq, fundo, reel=reel)
+    cam.save(temp[0])
+    cmd = ["ffmpeg", "-y", "-v", "error", "-t", f"{dur_out:.2f}", "-i", orig]
+    for p in temp:
+        cmd += ["-loop", "1", "-framerate", "30", "-t", f"{dur_out:.2f}", "-i", p]
+    entra, filtro, mapa = som(tem_audio, fala, musica, dur_out, len(temp) + 1)
+    cmd += entra + ["-filter_complex", vf + ";[b][1:v]overlay=0:0,format=yuv420p[v]" + filtro, "-map", "[v]"] + mapa
+    if mapa:
+        cmd += ["-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
+    cmd += ["-t", f"{dur_out:.2f}", "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-maxrate", "20M", "-bufsize", "30M", "-pix_fmt", "yuv420p",
+            "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-r", "30", "-movflags", "+faststart", saida]
     try:
         run(cmd)
     finally:
-        if os.path.exists(png):
-            os.remove(png)
+        for p in temp:
+            if os.path.exists(p):
+                os.remove(p)
     return pos
 
 
@@ -453,7 +582,8 @@ EXCLUIR = {"excluir", "apagar", "excluir story", "excluir post", "não postar", 
 def processar(info, reg):
     mid = info["id"]
     r = reg[mid]
-    antes = dict(r.get("agendados") or [])     # horários já marcados (mantém se ela só editou o texto)
+    antes = dict(r.get("agendados") or r.get("antes") or [])     # horários já marcados (mantém se ela só editou o texto)
+    r["antes"] = list(antes.items())          # se a montagem falhar, a nova tentativa não perde o horário
     if r.get("agendados"):
         desagendar(mid)
         r["agendados"] = []
@@ -467,7 +597,23 @@ def processar(info, reg):
     video = "video" in info.get("tipo", "") or orig.lower().endswith((".mp4", ".mov", ".m4v", ".webm"))
     r.update({"tipo": "video" if video else "foto", "nota": info.get("nota", "")})
     r["mini"] = miniatura(orig, video, mid)
-    manual = info.get("texto_manual")
+    manual, aviso_hora = info.get("texto_manual"), ""
+    if manual is not None:
+        bruto = manual
+        manual, esc = separar_comandos(bruto)
+        if esc and not manual:            # ela só mudou a música ou o horário: o texto continua o que estava
+            manual = r.get("texto_post", "")
+        if "musica" in esc:
+            r["musica"] = esc["musica"]
+        if "hora" in esc:
+            agora = datetime.now(BRT)
+            novo = agora.replace(hour=esc["hora"][0], minute=esc["hora"][1], second=0, microsecond=0)
+            ja_foi = any(t and t[:16] <= agora.isoformat()[:16] for t in antes.values())
+            if dia_de(r) == agora.date() and novo > agora + timedelta(minutes=4) and not ja_foi:
+                antes = {"story": novo.isoformat(timespec="minutes"), "reel": novo.isoformat(timespec="minutes")}
+                r["hora_dela"] = True
+            else:
+                aviso_hora = "esse horário já passou" if not ja_foi else "esse post já foi ao ar"
     if manual is None:
         # (15/12/2026) material repetido: se ela mandou de novo, é porque quer postar de novo neste dia.
         # Não guardo outra cópia (fica pesado): uso o original que já tenho e a análise que já foi feita.
@@ -529,14 +675,17 @@ def processar(info, reg):
         pecas.append({"id": None, "nome": nov["nome"], "preco": float(nov["preco_novidade"]) if nov.get("preco_novidade") else None, "promo": None, "tamanhos": nov.get("tamanhos") or []})
     texto = manual if manual is not None else texto_padrao(pecas)
     legenda = info.get("legenda_manual") if info.get("legenda_manual") is not None else corrigir_texto(a.get("legenda") or "")
+    r["texto_post"] = texto
     produtos = [{"id": p["id"], "preco": p["preco"], "promo": p.get("promo")} for p in pecas if p.get("id")]
     agendados, previa = [], None
     if video:
+        falou = tem_audio and tem_fala(orig, r.get("fala_txt"))
+        musica = escolher_musica(mid, r, reg)
         dica = info.get("dica") or {}
         formato = dica.get("formato") if dica.get("formato") in ("story", "reel") else a.get("formato")
-        if formato == "reel" and dur >= 8 and (dica.get("formato") == "reel" or len((r.get("fala_txt") or "").split()) >= 6):
+        if formato == "reel" and dur >= 8 and (dica.get("formato") == "reel" or falou):
             out = os.path.join(MIDIA, mid + "_reel.mp4")
-            montar_video(orig, texto, out, REEL_MAX)
+            montar_video(orig, texto, out, REEL_MAX, reel=True, fala=falou, musica=musica)
             capa = os.path.join(MIDIA, mid + "_capa.jpg")
             run(["ffmpeg", "-y", "-v", "error", "-ss", "1", "-i", out, "-frames:v", "1", "-q:v", "2", capa])
             t = agendar_em({"tipo": "reel", "video": URL_MIDIA + os.path.basename(out), "capa": URL_MIDIA + os.path.basename(capa),
@@ -545,7 +694,7 @@ def processar(info, reg):
             previa = URL_MIDIA + os.path.basename(out)
         if not previa:   # (15/12/2026) um material vira UM post só: reel OU story (antes saía o mesmo vídeo duas vezes)
             out = os.path.join(MIDIA, mid + "_story.mp4")
-            montar_video(orig, texto, out, STORY_MAX)
+            montar_video(orig, texto, out, STORY_MAX, fala=falou, musica=musica)
             t = agendar_em({"tipo": "story", "video": URL_MIDIA + os.path.basename(out), "produtos": produtos, "origem": mid}, antes.get("story"), r)
             agendados.append(("story", t))
             previa = URL_MIDIA + os.path.basename(out)
@@ -556,9 +705,17 @@ def processar(info, reg):
         agendados.append(("story", t))
         previa = URL_MIDIA + os.path.basename(out) + f"?v={int(time.time())}"
     r["agendados"] = [(k, t.isoformat() if t else None) for k, t in agendados]
+    r.pop("antes", None)
     r["pecas"] = [p["id"] for p in pecas if p.get("id")]
     r["pendente"] = False
     quando = ", ".join(f"{'Reel' if k == 'reel' else 'Story'} {t:%d/%m às %H:%M}" for k, t in agendados if t) or "não coube hoje (só posto no dia em que você manda)"
+    if video:
+        nome_mus = f"música {r['musica']} ({TRILHAS[r['musica']][0]})" if r["musica"] in TRILHAS else "som original" if r["musica"] == "original" else "sem música"
+        quando += f" · {nome_mus}"
+    if any(t for _, t in agendados):
+        quando += " · para mudar, escreva no texto: horário: 15h30" + (" ou música: 1 pop, 2 violão, 3 eletrônica, 4 alegre, sem" if video else "")
+    if aviso_hora:
+        quando += f" · {aviso_hora}"
     conferir = bool(a.get("conferir")) and manual is None
     obs = (a.get("obs") or "").split(". ")[0].strip()[:140] if conferir else ""
     api("marcar", {"id": mid, "status": "agendado", "resultado": quando, "mini": r.get("mini"), "previa": previa, "tipo_post": "video" if video else "foto",
@@ -800,7 +957,7 @@ def limpar(reg, estado_avisos):
             st = {x["id"]: x for x in api("status-pecas?ids=" + ",".join(ids[:150]))}
             for mid, r in list(reg.items()):
                 ps = r.get("pecas") or []
-                if ps and all(st.get(p, {}).get("status") not in ("disponivel",) for p in ps):
+                if st and ps and all(st.get(p, {}).get("status") not in ("disponivel",) for p in ps):
                     apagar_material(mid, r)
                     r["apagado"] = "peça vendida"
         except Exception as e:
@@ -831,6 +988,9 @@ def apagar_material(mid, r):
     return liberado
 
 
+ESPERAS = [2, 5, 10, 20, 40, 60, 60, 60, 60, 60]     # minutos entre uma tentativa e outra
+
+
 def main():
     reg = ler(os.path.join(DATA, "material.json"), {})
     avisos = ler(os.path.join(DATA, "material_avisos.json"), {})
@@ -839,11 +999,15 @@ def main():
     except Exception as e:
         log("sem conexão com o app:", e)
         return
+    try:
+        publicar_amostras()
+    except Exception as e:
+        log("aviso amostras:", e)
     # 1) traz os originais para cá e libera o espaço no app; texto editado por ela -> refaz
     for info in pend:
         r = reg.get(info["id"])
         if info.get("status") == "respondido" and r and r.get("orig") and os.path.exists(r["orig"]):
-            r.update({"info": info, "pendente": True, "erros": 0})
+            r.update({"info": info, "pendente": True, "erros": 0, "tentar_em": 0})
             gravar(os.path.join(DATA, "material.json"), reg)   # salva antes de marcar: se cair no meio, não se perde
             api("marcar", {"id": info["id"], "status": "na_vps"})
             continue
@@ -860,14 +1024,16 @@ def main():
         log("aviso limpeza do dia:", e)
     # 2) monta e agenda (na ordem em que ela mandou)
     for mid, r in sorted(reg.items(), key=lambda kv: kv[1].get("em", 0)):
-        if not r.get("pendente") or r.get("erros", 0) >= 3:
+        if not r.get("pendente") or time.time() < r.get("tentar_em", 0):
             continue
         try:
             processar(r["info"], reg)
         except Exception as e:
             log("ERRO", mid, e)
             r["erros"] = r.get("erros", 0) + 1
-            if r["erros"] >= 3:
+            # (22/12/2026) falha do servidor ou da IA costuma passar: tenta de novo com espera crescente, por até umas 6 horas
+            r["tentar_em"] = time.time() + ESPERAS[min(r["erros"], len(ESPERAS)) - 1] * 60
+            if r["erros"] > len(ESPERAS):
                 r["pendente"] = False
                 try:
                     api("marcar", {"id": mid, "status": "erro", "motivo": str(e)[:200]})
@@ -875,8 +1041,12 @@ def main():
                     pass
         gravar(os.path.join(DATA, "material.json"), reg)
     try:
-        import metricas
-        metricas.main(enviar=lambda rota, corpo: api(rota, corpo), ler_api=lambda rota: api(rota))
+        # (22/12/2026) a cada 15 min basta: antes ia a cada 90 s e gastava chamadas da Netlify à toa
+        marca = os.path.join(DATA, "metricas_em.json")
+        if time.time() - ler(marca, {}).get("em", 0) >= 900:
+            gravar(marca, {"em": time.time()})
+            import metricas
+            metricas.main(enviar=lambda rota, corpo: api(rota, corpo), ler_api=lambda rota: api(rota))
     except Exception as e:
         log("aviso métricas:", e)
     if datetime.now(BRT).minute < 5:
